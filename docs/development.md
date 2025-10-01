@@ -53,7 +53,7 @@ https://support.google.com/workspacemigrate/answer/9222992?hl=ja
 - このプロトコルでは、コマンドの入力と出力はすべてJSON形式である必要があります。
 
 ## 設定ファイル仕様
-- 既定設定ファイル: `mailhako-desk.yaml`
+- 既定設定ファイル: `~/.config/mailhako-desk/config.yaml`
 - 機密値は環境変数で参照し、ファイルへ平文保存しない。
 - 以下は設定ファイルの例:であり実際の構成は要件に応じて変更可能。
 

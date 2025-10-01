@@ -68,21 +68,14 @@ sequenceDiagram
 
 ### 4.1. IMAP
 
-- `imaplib` (Python標準ライブラリ) などのライブラリを使用します。
+- `https://github.com/emersion/go-imap` などのライブラリを使用します。
 - 認証は `LOGIN` または `XOAUTH2` をサポートします。
 - `SEARCH` コマンドで `SINCE` オプションを使い、指定期間内のメールを検索します。
 - `FETCH` コマンドで `RFC822` を指定し、メール全体を取得します。
 
-### 4.2. POP3
+### 4.2. Gmail API
 
-- `poplib` (Python標準ライブラリ) などのライブラリを使用します。
-- 認証は `USER`/`PASS` または `XOAUTH2` をサポートします。
-- POP3はサーバーにメールを残す設定 (`UIDL`) を前提としますが、複数端末での利用は非推奨です。
-- 全メールを取得後、クライアント側で期間によるフィルタリングを行います。
-
-### 4.3. Gmail API
-
-- `google-api-python-client` ライブラリを使用します。
+- `google.golang.org/api/gmail/v1` ライブラリを使用します。
 - 認証は `OAuth 2.0` を使用します (`CredentialManager` と連携)。
 - `users.messages.list` エンドポイントを `q` パラメータ（例: `in:inbox after:YYYY/MM/DD`）付きで呼び出し、メールIDリストを取得します。
 - `users.messages.get` エンドポイントを `format=raw` で呼び出し、メール本文を取得します。
@@ -108,7 +101,7 @@ sequenceDiagram
 
 - **デフォルト**: 並列実行数は `1` です。処理はシングルスレッドで順次実行されます。
 - **並列実行**: 複数のメールアカウントを設定している場合、設定ファイルで並列数を `2` 以上に指定することで、アカウントごとに並列でメール取得処理を実行できます。
-  - `config.json` で `concurrency: 4` のように指定します。
+  - `config.yaml` で `concurrency: 4` のように指定します。
 - **制限**: サーバーへの過剰な負荷を避けるため、単一アカウント内での複数接続による並列取得は行いません。並列処理は、あくまで異なるアカウント間での処理を同時に進めるために使用します。
 
 ### 6.3. 再実行ポリシー

@@ -6,7 +6,7 @@
 
 以下のオプションは全コマンドで共通して利用可能です。
 
-- `--config <path>`: 設定ファイルのパスを指定します。デフォルトは `~/.config/mailhako-desk/config.json` です。
+- `--config <path>`: 設定ファイルのパスを指定します。デフォルトは `~/.config/mailhako-desk/config.yaml` です。
 - `--verbose`, `-v`, `-vv`: ログの詳細度を指定します。（詳細は「5. ログ出力ポリシー」を参照）
 
 ## 2. `pull` コマンド
