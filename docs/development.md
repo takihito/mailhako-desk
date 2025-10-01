@@ -96,6 +96,7 @@ imap:
 ```Makefile
 
 APP_NAME := mailhako-desk
+BUILD_DIR := ./build
 VERSION := 0.1.0
 BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:% M:%SZ")
 GIT_COMMIT := $(shell git rev-parse --short HEAD)
@@ -106,13 +107,13 @@ GO_FILES := $(shell find . -type f -name '*.go' -not -path "./vendor/*")
 
 all: build
 build:
-    go build -ldflags "$(LDFLAGS)" -o $(APP_NAME) main.go
+    go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(APP_NAME) cmd/mailhako-desk/main.go
 test:
     go test -v ./...
 lint:
     golangci-lint run
 clean:
-    rm -f $(APP_NAME)
+    rm -f $(BUILD_DIR)/$(APP_NAME)
 ```
 
 
