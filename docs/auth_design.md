@@ -77,3 +77,43 @@ sequenceDiagram
 IMAPやSMTPでXOAUTH2認証を行う場合、`CredentialManager` から取得したアクセストークンを以下の形式の文字列に組み立てて送信します。
 
 `user=<email>\x01auth=Bearer <access_token>\x01\x01`
+
+## 7. スコープ管理 (権限管理)
+
+- **方針**: このアプリケーションは単一ユーザーによるデスクトップ利用を想定しており、ユーザーごとの動的な権限管理機能は持ちません。
+- **スコープ定義**: アプリケーションが必要とする権限スコープは、設定ファイル (`config.json`) にリストとして定義します。
+  - デフォルトのスコープ:
+    - `https://www.googleapis.com/auth/gmail.readonly` (Gmail API用)
+    - `https://mail.google.com/` (IMAP/SMTP XOAUTH2用)
+- **同意画面への反映**: 認証フローを開始する際、設定ファイルで定義されたスコープを要求します。ユーザーはGoogleの同意画面で、これらの権限について承諾する必要があります。
+
+## 8. トークンの失効と再取得
+
+### 8.1. 失効の検知
+
+- リフレッシュトークンを使用して新しいアクセストークンを取得しようとした際に、Google認証サーバーから `invalid_grant` エラーが返された場合、リフレッシュトークンが失効したと判断します。
+- これは、ユーザーがGoogleアカウントの設定ページでアプリケーション連携を明示的に解除した場合などに発生します。
+
+### 8.2. 再取得フロー
+
+リフレッシュトークンの失効を検知した場合、以下のフローで再認証を促します。
+
+```mermaid
+sequenceDiagram
+    participant CLI
+    participant CredentialManager
+    participant OAuthClient
+    participant GoogleAuthServer
+    participant User
+
+    CLI->>CredentialManager: getCredentials()
+    CredentialManager->>OAuthClient: refreshToken(古いrefreshToken)
+    OAuthClient->>GoogleAuthServer: トークン更新リクエスト
+    GoogleAuthServer-->>OAuthClient: error: "invalid_grant"
+    OAuthClient-->>CredentialManager: TokenRevokedError
+    CredentialManager->>CredentialManager: ローカルの `credentials.json` からリフレッシュトークンを削除
+    CredentialManager-->>CLI: ReAuthenticationRequiredError
+    CLI->>User: 「認証の有効期限が切れました。再認証が必要です。」
+    Note over User,CLI: この後、ユーザーが再度コマンドを実行すると、
+初回の認証シーケンスが開始される。
+```

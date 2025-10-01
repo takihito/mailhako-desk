@@ -52,4 +52,73 @@ https://support.google.com/workspacemigrate/answer/9222992?hl=ja
 - MCP機能は、JSON-RPC (JSON Remote Procedure Call) プロトコルを使用してMCPサーバーと通信します。
 - このプロトコルでは、コマンドの入力と出力はすべてJSON形式である必要があります。
 
+## 設定ファイル仕様
+- 既定設定ファイル: `mailhako-desk.yaml`
+- 機密値は環境変数で参照し、ファイルへ平文保存しない。
+- 以下は設定ファイルの例:であり実際の構成は要件に応じて変更可能。
+
+```yaml
+# mailhako-desk.yaml
+# Gmail OAuth2 Client settings
+gmail:
+  clientId: <client_id>
+  clientSecret: <client_secret>
+  redirectUri: http://127.0.0.1:<any free port>/
+    scopes:
+        - https://mail.google.com/
+        - https://www.googleapis.com/auth/gmail.readonly
+# IMAP settings
+imap:
+  server: imap.gmail.com
+  port: 993
+  useTLS: true
+  username: <email>
+  # password: <password> # Not recommended, use OAuth2 instead
+```
+
+## システム構成
+
+- 開発言語: Go (1.24以上)
+- 依存管理: Go Modules
+- データベース: SQLite
+- パッケージ: 標準ライブラリを中心に使用
+  - net/mail, golang.org/x/oauth2, google.golang.org
+- ビルド/テスト/Lint: Makefile経由
+- CI: GitHub Actions
+- 対応OS: macOS, Linux Windows
+- 外部通信: Gmail (IMAP, Gmail API) // TODO: Other mail servers
+
+### Makefile
+
+システム構成に合わせたMakefileの例を以下に示します。
+状況要件に応じて適宜修正してください。
+
+```Makefile
+
+APP_NAME := mailhako-desk
+VERSION := 0.1.0
+BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:%
+M:%SZ")")
+GIT_COMMIT := $(shell git rev-parse --short HEAD)
+LDFLAGS := -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME) -X main.gitCommit=$(GIT_COMMIT)
+GO_FILES := $(shell find . -type f -name '*.go' -not -path "./vendor/*")
+
+.PHONY: all build test lint clean
+
+all: build
+build:
+    go build -ldflags "$(LDFLAGS)" -o $(APP_NAME) main.go
+test:
+    go test -v ./...
+lint:
+    golangci-lint run
+clean:
+    rm -f $(APP_NAME)
+```
+
+
+
+
+
+
 
