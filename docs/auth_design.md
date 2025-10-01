@@ -67,7 +67,7 @@ sequenceDiagram
         OAuthClient->>GoogleAuthServer: リフレッシュトークンを送信
         GoogleAuthServer-->>OAuthClient: 新しいアクセストークン
         OAuthClient->>CredentialManager: saveToken(newAccessToken)
-        CredentialManager->>CredentialManager: 新しいアクセントークンを保存
+        CredentialManager->>CredentialManager: 新しいアクセストークンを保存
     end
     CredentialManager-->>CLI: credentials (有効なアクセストークンを含む)
 ```
@@ -114,6 +114,5 @@ sequenceDiagram
     CredentialManager->>CredentialManager: ローカルの `credentials.json` からリフレッシュトークンを削除
     CredentialManager-->>CLI: ReAuthenticationRequiredError
     CLI->>User: 「認証の有効期限が切れました。再認証が必要です。」
-    Note over User,CLI: この後、ユーザーが再度コマンドを実行すると、
-初回の認証シーケンスが開始される。
+    Note over User,CLI: この後、ユーザーが再度コマンドを実行すると、 初回の認証シーケンスが開始される。
 ```

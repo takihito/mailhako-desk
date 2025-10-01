@@ -97,8 +97,7 @@ imap:
 
 APP_NAME := mailhako-desk
 VERSION := 0.1.0
-BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:%
-M:%SZ")")
+BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:% M:%SZ")
 GIT_COMMIT := $(shell git rev-parse --short HEAD)
 LDFLAGS := -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME) -X main.gitCommit=$(GIT_COMMIT)
 GO_FILES := $(shell find . -type f -name '*.go' -not -path "./vendor/*")
