@@ -64,9 +64,9 @@ gmail:
   clientId: <client_id>
   clientSecret: <client_secret>
   redirectUri: http://127.0.0.1:<any free port>/
-    scopes:
-        - https://mail.google.com/
-        - https://www.googleapis.com/auth/gmail.readonly
+  scopes:
+    - https://mail.google.com/
+    - https://www.googleapis.com/auth/gmail.readonly
 # IMAP settings
 imap:
   server: imap.gmail.com

@@ -81,7 +81,7 @@ IMAPやSMTPでXOAUTH2認証を行う場合、`CredentialManager` から取得し
 ## 7. スコープ管理 (権限管理)
 
 - **方針**: このアプリケーションは単一ユーザーによるデスクトップ利用を想定しており、ユーザーごとの動的な権限管理機能は持ちません。
-- **スコープ定義**: アプリケーションが必要とする権限スコープは、設定ファイル (`config.json`) にリストとして定義します。
+- **スコープ定義**: アプリケーションが必要とする権限スコープは、設定ファイル (`config.yaml`) にリストとして定義します。
   - デフォルトのスコープ:
     - `https://www.googleapis.com/auth/gmail.readonly` (Gmail API用)
     - `https://mail.google.com/` (IMAP/SMTP XOAUTH2用)
