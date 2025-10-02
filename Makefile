@@ -6,7 +6,7 @@ GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 LDFLAGS := -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME) -X main.gitCommit=$(GIT_COMMIT)
 GO_FILES := $(shell find . -type f -name '*.go' -not -path "./vendor/*")
 
-.PHONY: all build test lint clean tidy
+.PHONY: all build test lint clean tidy deps
 
 all: build
 
@@ -24,4 +24,7 @@ clean:
 
 tidy:
 	go mod tidy
+
+deps:
+	go mod download
 
