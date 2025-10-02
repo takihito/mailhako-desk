@@ -9,7 +9,8 @@
 
 1.  **プロジェクトセットアップ**:
     - `go mod init` でGoモジュールを初期化します。
-    - `development.md` を参考に `Makefile` を作成し、ビルドやテストのコマンドを整備します。
+    - `development.md` を参考に `Makefile` を作成し、ビルドやテストのコマンドを整備します。`deps` ターゲットを追加し、CI 環境から依存取得できるようにします。
+    - `.github/workflows/test.yml` を用意し、GitHub Actions で `make deps` と `make test` を実行するテストワークフローを設定します。
     - `cmd/mailhako-desk/main.go` や `internal/` といった基本的なディレクトリ構造を作成します。
 2.  **設定ファイルの読み込み**:
     - `config.yaml` をパースしてGoの構造体にマッピングする処理を実装します。まずはファイルパスやログレベルなど、基本的な設定項目から始めます。
