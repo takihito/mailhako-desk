@@ -11,9 +11,9 @@ import (
 )
 
 var (
-	version   = "dev"
-	buildTime = ""
-	gitCommit = ""
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
 )
 
 func main() {
@@ -41,8 +41,8 @@ func main() {
 
 	logger.Info("mailhako-desk initialised",
 		"version", version,
-		"buildTime", buildTime,
-		"gitCommit", gitCommit,
+		"commit", commit,
+		"date", date,
 		"configPath", cfgPath,
 	)
 

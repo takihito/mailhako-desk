@@ -1,9 +1,9 @@
 APP_NAME := mailhako-desk
 GO111MODULE := on
 VERSION ?= 0.1.0
-BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
+BUILD_DATE := $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-LDFLAGS := -X main.version=$(VERSION) -X main.buildTime=$(BUILD_TIME) -X main.gitCommit=$(GIT_COMMIT)
+LDFLAGS := -X main.version=$(VERSION) -X main.date=$(BUILD_DATE) -X main.commit=$(GIT_COMMIT)
 GO_FILES := $(shell find . -type f -name '*.go' -not -path "./vendor/*")
 
 .PHONY: all build test lint clean tidy deps
