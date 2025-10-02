@@ -21,5 +21,6 @@ lint:
 clean:
 	rm -rf bin
 
- tidy:
+tidy:
 	GO111MODULE=on go mod tidy
+
