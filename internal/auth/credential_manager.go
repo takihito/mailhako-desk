@@ -84,14 +84,13 @@ func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*o
 	if token != nil && token.RefreshToken != "" {
 		refreshed, refreshErr := m.oauth.RefreshToken(ctx, token.RefreshToken)
 		if refreshErr != nil {
-			if errors.Is(refreshErr, ErrInvalidGrant) {
-				if clearErr := m.store.Clear(); clearErr != nil && !errors.Is(clearErr, fs.ErrNotExist) {
-					return nil, fmt.Errorf("clear credentials after invalid grant: %w", clearErr)
-				}
-				token = nil
-			} else {
+			if !errors.Is(refreshErr, ErrInvalidGrant) {
 				return nil, fmt.Errorf("refresh access token: %w", refreshErr)
 			}
+			if err := m.store.Clear(); err != nil {
+				return nil, fmt.Errorf("clear credentials after invalid grant: %w", err)
+			}
+			token = nil
 		} else {
 			if refreshed.RefreshToken == "" {
 				refreshed.RefreshToken = token.RefreshToken
