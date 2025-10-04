@@ -83,4 +83,36 @@ func TestSaveValidation(t *testing.T) {
 	if _, err := store.Save("account", "", bytes.NewReader([]byte{})); err == nil {
 		t.Fatal("expected error when messageID is empty")
 	}
+	if _, err := store.Save("..", "id", bytes.NewReader([]byte{})); err == nil {
+		t.Fatal("expected error when account has traversal segment")
+	}
+	if _, err := store.Save("../evil", "id", bytes.NewReader([]byte{})); err == nil {
+		t.Fatal("expected error when account escapes base directory")
+	}
+	if _, err := store.Save("foo/bar", "id", bytes.NewReader([]byte{})); err == nil {
+		t.Fatal("expected error when account contains path separator")
+	}
+}
+
+func TestLoadDeletePathValidation(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	store, err := New(dir)
+	if err != nil {
+		t.Fatalf("New returned error: %v", err)
+	}
+
+	outside := filepath.Join(dir, "..", "outside.eml")
+	if err := os.WriteFile(outside, []byte("body"), 0o600); err != nil {
+		t.Fatalf("failed to prepare outside file: %v", err)
+	}
+
+	if _, err := store.Load(outside); err == nil {
+		t.Fatal("expected Load to reject path outside base")
+	}
+
+	if err := store.Delete(outside); err == nil {
+		t.Fatal("expected Delete to reject path outside base")
+	}
 }
