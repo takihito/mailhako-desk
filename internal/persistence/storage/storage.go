@@ -46,7 +46,7 @@ func DefaultBaseDir() (string, error) {
 }
 
 // Save stores the provided email content and returns the resulting file path.
-func (s *FileStore) Save(account, messageID string, r io.Reader) (string, error) {
+func (s *FileStore) Save(account, messageID string, r io.Reader) (path string, err error) {
 	if s == nil {
 		return "", errors.New("nil FileStore")
 	}
@@ -66,19 +66,26 @@ func (s *FileStore) Save(account, messageID string, r io.Reader) (string, error)
 		return "", fmt.Errorf("create content directory: %w", err)
 	}
 
-	path := filepath.Join(dir, hash[4:])
+	path = filepath.Join(dir, hash[4:])
 	if err := ensureWithinBase(s.baseDir, path); err != nil {
 		return "", err
 	}
 
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return "", fmt.Errorf("open content file: %w", err)
+	file, openErr := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if openErr != nil {
+		return "", fmt.Errorf("open content file: %w", openErr)
 	}
-	defer file.Close()
+	defer func() {
+		if cerr := file.Close(); cerr != nil {
+			if err == nil {
+				err = fmt.Errorf("close content file: %w", cerr)
+				path = ""
+			}
+		}
+	}()
 
-	if _, err := io.Copy(file, r); err != nil {
-		return "", fmt.Errorf("write content: %w", err)
+	if _, copyErr := io.Copy(file, r); copyErr != nil {
+		return "", fmt.Errorf("write content: %w", copyErr)
 	}
 
 	return path, nil

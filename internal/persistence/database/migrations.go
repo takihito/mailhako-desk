@@ -70,13 +70,17 @@ func runMigration(ctx context.Context, db *sql.DB, version int, script string) e
 
 	if strings.TrimSpace(script) != "" {
 		if _, err := tx.ExecContext(ctx, script); err != nil {
-			tx.Rollback()
+			if rbErr := tx.Rollback(); rbErr != nil {
+				return fmt.Errorf("apply migration %d: %v (rollback error: %w)", version, err, rbErr)
+			}
 			return fmt.Errorf("apply migration %d: %w", version, err)
 		}
 	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = ?;`, version); err != nil {
-		tx.Rollback()
+		if rbErr := tx.Rollback(); rbErr != nil {
+			return fmt.Errorf("record migration %d: %v (rollback error: %w)", version, err, rbErr)
+		}
 		return fmt.Errorf("record migration %d: %w", version, err)
 	}
 
