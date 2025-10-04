@@ -14,7 +14,7 @@ Gmail APIやIMAP/POP3でのXOAUTH2認証を利用するため、OAuth 2.0の認�
 
 ## 3. トークンの保存
 
-- **保存場所**: `~/.config/mailhako-desk/credentials.json`
+- **保存場所**: `~/.config/mailhako-desk/credentials.json` （`config.yaml` の `gmail.credentialsPath` で変更可能）
 - **保存内容**: Google CloudのクライアントID/シークレット、取得したリフレッシュトークンなどを保存します。
 - **セキュリティ**: ファイルのパーミッションをユーザーのみ読み書き可能 (`600`) に設定し、第三者による閲覧を防ぎます。
 

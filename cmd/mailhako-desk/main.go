@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 
+	"github.com/takeda-akihito/mailhako-desk/internal/auth"
 	"github.com/takeda-akihito/mailhako-desk/internal/config"
 	"github.com/takeda-akihito/mailhako-desk/internal/logging"
 )
@@ -39,11 +40,26 @@ func main() {
 		log.Fatalf("failed to initialize logger: %v", err)
 	}
 
+	credentialsPath := cfg.Gmail.CredentialsPath
+	if credentialsPath == "" {
+		credentialsPath, err = auth.DefaultCredentialsPath()
+		if err != nil {
+			log.Fatalf("failed to determine credentials path: %v", err)
+		}
+	}
+
+	credManager, err := auth.NewGoogleCredentialManager(cfg.Gmail)
+	if err != nil {
+		log.Fatalf("failed to initialise credential manager: %v", err)
+	}
+
 	logger.Info("mailhako-desk initialised",
 		"version", version,
 		"commit", commit,
 		"date", date,
 		"configPath", cfgPath,
+		"credentialsPath", credentialsPath,
+		"credentialsConfigured", credManager != nil,
 	)
 
 	fmt.Println("mailhako-desk skeleton ready")

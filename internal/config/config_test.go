@@ -25,7 +25,9 @@ func TestLoadConfig(t *testing.T) {
 	t.Setenv("HOME", dir)
 
 	configPath := filepath.Join(dir, "config.yaml")
-	content := []byte("log:\n  level: debug\n  format: json\n  path: \"" + filepath.Join(dir, "app.log") + "\"\n")
+	content := []byte("log:\n  level: debug\n  format: json\n  path: \"" + filepath.Join(dir, "app.log") + "\"\n" +
+		"gmail:\n  clientId: test-client\n  clientSecret: test-secret\n  redirectUri: http://127.0.0.1:9999/\n" +
+		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n")
 
 	if err := os.WriteFile(configPath, content, 0o600); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -44,6 +46,12 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if cfg.Logging.Path == "" {
 		t.Fatalf("expected log path to be set")
+	}
+	if cfg.Gmail.ClientID != "test-client" {
+		t.Fatalf("unexpected gmail client id: %s", cfg.Gmail.ClientID)
+	}
+	if len(cfg.Gmail.Scopes) != 2 {
+		t.Fatalf("unexpected gmail scopes length: %d", len(cfg.Gmail.Scopes))
 	}
 }
 
