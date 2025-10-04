@@ -14,7 +14,7 @@ import (
 )
 
 // PromptFunc prompts the user to complete OAuth authentication and returns
-// the authorisation code obtained from the provider.
+// the authorization code obtained from the provider.
 type PromptFunc func(authURL string) (code string, err error)
 
 // OAuthClient defines the minimal OAuth 2.0 operations required by the manager.
@@ -62,7 +62,7 @@ func NewCredentialManager(oauth OAuthClient, store TokenStore) *CredentialManage
 }
 
 // GetToken returns a valid OAuth token, refreshing or performing the
-// authorisation flow when necessary.
+// authorization flow when necessary.
 func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*oauth2.Token, error) {
 	if m == nil {
 		return nil, errors.New("credential manager is nil")

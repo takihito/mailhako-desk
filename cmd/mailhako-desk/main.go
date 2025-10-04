@@ -50,7 +50,7 @@ func main() {
 
 	credManager, err := auth.NewGoogleCredentialManager(cfg.Gmail)
 	if err != nil {
-		log.Fatalf("failed to initialise credential manager: %v", err)
+		log.Fatalf("failed to initialize credential manager: %v", err)
 	}
 
 	logger.Info("mailhako-desk initialised",
