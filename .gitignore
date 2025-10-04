@@ -34,3 +34,6 @@ go.work.sum
 # db files
 *.db
 *.sqlite3
+
+# bin directory
+bin/

@@ -1,0 +1,105 @@
+package storage
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// FileStore handles saving and retrieving raw email bodies on disk.
+type FileStore struct {
+	baseDir string
+}
+
+// New creates a FileStore rooted at the provided base directory.
+func New(baseDir string) (*FileStore, error) {
+	if baseDir == "" {
+		return nil, errors.New("base directory must not be empty")
+	}
+	abs, err := filepath.Abs(baseDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve base directory: %w", err)
+	}
+	return &FileStore{baseDir: abs}, nil
+}
+
+// BaseDir returns the absolute path to the store's base directory.
+func (s *FileStore) BaseDir() string {
+	if s == nil {
+		return ""
+	}
+	return s.baseDir
+}
+
+// DefaultBaseDir returns the default directory for storing email bodies.
+func DefaultBaseDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("determine user home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "share", "mailhako-desk", "messages"), nil
+}
+
+// Save stores the provided email content and returns the resulting file path.
+func (s *FileStore) Save(account, messageID string, r io.Reader) (string, error) {
+	if s == nil {
+		return "", errors.New("nil FileStore")
+	}
+	if account == "" {
+		return "", errors.New("account must not be empty")
+	}
+	if messageID == "" {
+		return "", errors.New("messageID must not be empty")
+	}
+
+	hash := hashMessageID(messageID)
+	dir := filepath.Join(s.baseDir, account, hash[:2], hash[2:4])
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create content directory: %w", err)
+	}
+
+	path := filepath.Join(dir, hash[4:])
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("open content file: %w", err)
+	}
+	defer file.Close()
+
+	if _, err := io.Copy(file, r); err != nil {
+		return "", fmt.Errorf("write content: %w", err)
+	}
+
+	return path, nil
+}
+
+// Load reads the email body from the given path.
+func (s *FileStore) Load(path string) ([]byte, error) {
+	if path == "" {
+		return nil, errors.New("path must not be empty")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read content: %w", err)
+	}
+	return data, nil
+}
+
+// Delete removes the email body file at the given path.
+func (s *FileStore) Delete(path string) error {
+	if path == "" {
+		return errors.New("path must not be empty")
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove content: %w", err)
+	}
+	return nil
+}
+
+func hashMessageID(messageID string) string {
+	sum := sha256.Sum256([]byte(messageID))
+	return hex.EncodeToString(sum[:])
+}
