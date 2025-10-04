@@ -107,6 +107,15 @@ type GmailConfig struct {
 }
 
 func (g GmailConfig) validate() error {
+	if g.ClientID == "" {
+		return fmt.Errorf("gmail.clientId must not be empty")
+	}
+	if g.ClientSecret == "" {
+		return fmt.Errorf("gmail.clientSecret must not be empty")
+	}
+	if g.RedirectURI == "" {
+		return fmt.Errorf("gmail.redirectUri must not be empty")
+	}
 	for i, scope := range g.Scopes {
 		if scope == "" {
 			return fmt.Errorf("gmail.scopes[%d] must not be empty", i)
