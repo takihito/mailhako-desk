@@ -1,7 +1,6 @@
 package database
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"embed"
@@ -26,13 +25,6 @@ func applyMigrations(ctx context.Context, db *sql.DB) error {
 		script, err := migrationsFS.ReadFile(fmt.Sprintf("migrations/up_%d.sql", version))
 		if err != nil {
 			return fmt.Errorf("load migration up_%d.sql: %w", version, err)
-		}
-
-		if len(bytes.TrimSpace(script)) == 0 {
-			if err := setVersion(ctx, db, version); err != nil {
-				return err
-			}
-			continue
 		}
 
 		if err := runMigration(ctx, db, version, string(script)); err != nil {
