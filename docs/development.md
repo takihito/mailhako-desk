@@ -64,6 +64,7 @@ gmail:
   clientId: <client_id>
   clientSecret: <client_secret>
   redirectUri: http://127.0.0.1:<any free port>/
+  credentialsPath: ~/.config/mailhako-desk/credentials.json
   scopes:
     - https://mail.google.com/
     - https://www.googleapis.com/auth/gmail.readonly
@@ -115,7 +116,6 @@ lint:
 clean:
     rm -f $(BUILD_DIR)/$(APP_NAME)
 ```
-
 
 
 
