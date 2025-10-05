@@ -66,3 +66,76 @@ func TestLoadConfigValidationError(t *testing.T) {
 		t.Fatal("expected validation error but got none")
 	}
 }
+
+func TestGmailConfigValidateRequiredFields(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     GmailConfig
+		wantErr string
+	}{
+		{
+			name: "missing client id",
+			cfg: GmailConfig{
+				ClientSecret: "secret",
+				RedirectURI:  "http://127.0.0.1:9999/",
+				Scopes:       []string{"scope"},
+			},
+			wantErr: "gmail.clientId must not be empty",
+		},
+		{
+			name: "missing client secret",
+			cfg: GmailConfig{
+				ClientID:    "id",
+				RedirectURI: "http://127.0.0.1:9999/",
+				Scopes:      []string{"scope"},
+			},
+			wantErr: "gmail.clientSecret must not be empty",
+		},
+		{
+			name: "missing redirect uri",
+			cfg: GmailConfig{
+				ClientID:     "id",
+				ClientSecret: "secret",
+				Scopes:       []string{"scope"},
+			},
+			wantErr: "gmail.redirectUri must not be empty",
+		},
+		{
+			name: "empty scope entry",
+			cfg: GmailConfig{
+				ClientID:     "id",
+				ClientSecret: "secret",
+				RedirectURI:  "http://127.0.0.1:9999/",
+				Scopes:       []string{""},
+			},
+			wantErr: "gmail.scopes[0] must not be empty",
+		},
+		{
+			name: "valid config",
+			cfg: GmailConfig{
+				ClientID:     "id",
+				ClientSecret: "secret",
+				RedirectURI:  "http://127.0.0.1:9999/",
+				Scopes:       []string{"scope"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.cfg.validate()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("expected error %q but got nil", tt.wantErr)
+			}
+			if err.Error() != tt.wantErr {
+				t.Fatalf("unexpected error: got %q want %q", err.Error(), tt.wantErr)
+			}
+		})
+	}
+}
