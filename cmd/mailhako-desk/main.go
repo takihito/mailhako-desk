@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/alecthomas/kong"
 
 	"github.com/takeda-akihito/mailhako-desk/internal/auth"
 	"github.com/takeda-akihito/mailhako-desk/internal/config"
@@ -49,50 +49,79 @@ func main() {
 	}
 }
 
+type CLI struct {
+	Config      string     `help:"Path to configuration file" short:"c" name:"config"`
+	Verbose     int        `help:"Increase log verbosity (-v, -vv)" short:"v" name:"verbose" type:"counter"`
+	ShowVersion bool       `help:"Print version information and exit" name:"version"`
+	Pull        PullCmd    `cmd:"" help:"Fetch new emails"`
+	View        ViewCmd    `cmd:"" help:"View stored emails"`
+	Version     VersionCmd `cmd:"" help:"Show version information"`
+}
+
+type PullCmd struct {
+	Ago string `required:"" help:"Duration to look back (e.g. 30d, 12h, 45m)"`
+}
+
+type ViewCmd struct {
+	MessageID string `name:"message-id" help:"Show a specific message by Message-ID"`
+	Ago       string `help:"List messages received within the duration (e.g. 7d)"`
+	Subject   string `help:"Filter listed messages by subject substring"`
+	Limit     int    `help:"Maximum number of messages to display" default:"50"`
+}
+
+type VersionCmd struct{}
+
+type CmdContext struct {
+	Context context.Context
+	Env     environment
+}
+
 func run(ctx context.Context, args []string) error {
 	normalized := normalizeArgs(args)
 
-	rootFlags := flag.NewFlagSet("mailhako-desk", flag.ContinueOnError)
-	rootFlags.SetOutput(io.Discard)
+	cli := CLI{}
+	parser, err := kong.New(&cli,
+		kong.Name("mailhako-desk"),
+		kong.Exit(func(int) {}),
+	)
+	if err != nil {
+		return err
+	}
 
-	var cfgPathFlag string
-	var verbosity verbosityFlag
-	showVersion := rootFlags.Bool("version", false, "print version information and exit")
-
-	rootFlags.StringVar(&cfgPathFlag, "config", "", "path to configuration file")
-	rootFlags.Var(&verbosity, "v", "increase log verbosity")
-	rootFlags.Var(&verbosity, "verbose", "increase log verbosity")
-
-	if err := rootFlags.Parse(normalized); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			printRootUsage()
-			return nil
+	kongCtx, err := parser.Parse(normalized)
+	if err != nil {
+		var parseErr *kong.ParseError
+		if errors.As(err, &parseErr) {
+			if parseErr.ExitCode() == 0 {
+				return nil
+			}
+			return newCommandError("INVALID_ARGUMENT", parseErr.Error(), parseErr)
 		}
 		return newCommandError("INVALID_ARGUMENT", err.Error(), err)
 	}
 
-	if *showVersion {
-		fmt.Printf("mailhako-desk %s (commit %s, built %s)\n", version, commit, date)
+	if cli.ShowVersion {
+		printVersion()
 		return nil
 	}
 
-	remaining := rootFlags.Args()
-	if len(remaining) == 0 {
+	cmdName := kongCtx.Command()
+	if strings.TrimSpace(cmdName) == "" {
 		return newCommandError("MISSING_ARGUMENT", "command is required", nil)
 	}
 
-	cfgPath := cfgPathFlag
+	cfgPath := cli.Config
 	if cfgPath == "" {
-		var err error
-		cfgPath, err = config.DefaultConfigPath()
-		if err != nil {
-			return newCommandError("CONFIG_ERROR", "failed to determine default config path", err)
+		var derr error
+		cfgPath, derr = config.DefaultConfigPath()
+		if derr != nil {
+			return newCommandError("CONFIG_ERROR", "failed to determine default config path", derr)
 		}
 	} else {
-		var err error
-		cfgPath, err = pathutil.ExpandUser(cfgPath)
-		if err != nil {
-			return newCommandError("CONFIG_ERROR", "failed to expand config path", err)
+		var derr error
+		cfgPath, derr = pathutil.ExpandUser(cfgPath)
+		if derr != nil {
+			return newCommandError("CONFIG_ERROR", "failed to expand config path", derr)
 		}
 	}
 
@@ -101,7 +130,7 @@ func run(ctx context.Context, args []string) error {
 		return newCommandError("CONFIG_ERROR", "failed to load configuration", err)
 	}
 
-	switch verbosity.count {
+	switch cli.Verbose {
 	case 0:
 		// use config default
 	case 1:
@@ -122,41 +151,23 @@ func run(ctx context.Context, args []string) error {
 		"date", date,
 	)
 
-	cmd, cmdArgs := remaining[0], remaining[1:]
-
-	switch cmd {
-	case "pull":
-		return runPull(ctx, env, cmdArgs)
-	case "view":
-		return runView(ctx, env, cmdArgs)
-	case "version":
-		fmt.Printf("mailhako-desk %s (commit %s, built %s)\n", version, commit, date)
-		return nil
-	default:
-		return newCommandError("INVALID_ARGUMENT", fmt.Sprintf("unknown command %q", cmd), nil)
+	cmdCtx := &CmdContext{
+		Context: ctx,
+		Env:     env,
 	}
+
+	if err := kongCtx.Run(cmdCtx); err != nil {
+		return err
+	}
+
+	return nil
 }
 
-func runPull(ctx context.Context, env environment, args []string) error {
-	flags := flag.NewFlagSet("pull", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+func (p *PullCmd) Run(kctx *CmdContext) error {
+	ctx := kctx.Context
+	env := kctx.Env
 
-	var agoStr string
-	flags.StringVar(&agoStr, "ago", "", "duration (e.g. 30d, 12h, 5m)")
-
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			printPullUsage()
-			return nil
-		}
-		return newCommandError("INVALID_ARGUMENT", err.Error(), err)
-	}
-
-	if strings.TrimSpace(agoStr) == "" {
-		return newCommandError("MISSING_ARGUMENT", "--ago is required", nil)
-	}
-
-	duration, err := parseAgo(agoStr)
+	duration, err := parseAgo(p.Ago)
 	if err != nil {
 		return newCommandError("INVALID_ARGUMENT", err.Error(), err)
 	}
@@ -222,27 +233,9 @@ func runPull(ctx context.Context, env environment, args []string) error {
 	return nil
 }
 
-func runView(ctx context.Context, env environment, args []string) error {
-	flags := flag.NewFlagSet("view", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-
-	var messageID string
-	var agoStr string
-	var subject string
-	var limit int
-
-	flags.StringVar(&messageID, "message-id", "", "show a specific message")
-	flags.StringVar(&agoStr, "ago", "", "list messages received within the duration (e.g. 7d)")
-	flags.StringVar(&subject, "subject", "", "filter listed messages by subject substring")
-	flags.IntVar(&limit, "limit", 50, "maximum number of messages to display")
-
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			printViewUsage()
-			return nil
-		}
-		return newCommandError("INVALID_ARGUMENT", err.Error(), err)
-	}
+func (v *ViewCmd) Run(kctx *CmdContext) error {
+	ctx := kctx.Context
+	env := kctx.Env
 
 	repo, err := env.openRepository(ctx)
 	if err != nil {
@@ -255,14 +248,16 @@ func runView(ctx context.Context, env environment, args []string) error {
 		return newCommandError("INTERNAL_ERROR", "failed to initialise storage", err)
 	}
 
-	if strings.TrimSpace(messageID) != "" {
+	messageID := strings.TrimSpace(v.MessageID)
+	ago := strings.TrimSpace(v.Ago)
+	subject := strings.TrimSpace(v.Subject)
+
+	if messageID != "" {
 		limitChanged := false
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "limit" {
-				limitChanged = true
-			}
-		})
-		if strings.TrimSpace(agoStr) != "" || strings.TrimSpace(subject) != "" || limitChanged {
+		if v.Limit != 50 {
+			limitChanged = true
+		}
+		if ago != "" || subject != "" || limitChanged {
 			return newCommandError("INVALID_ARGUMENT", "--message-id cannot be combined with other options", nil)
 		}
 
@@ -298,21 +293,21 @@ func runView(ctx context.Context, env environment, args []string) error {
 		return nil
 	}
 
-	if strings.TrimSpace(agoStr) == "" {
+	if ago == "" {
 		return newCommandError("MISSING_ARGUMENT", "--ago is required when --message-id is not set", nil)
 	}
-	if limit <= 0 {
+	if v.Limit <= 0 {
 		return newCommandError("INVALID_ARGUMENT", "--limit must be positive", nil)
 	}
 
-	duration, err := parseAgo(agoStr)
+	duration, err := parseAgo(ago)
 	if err != nil {
 		return newCommandError("INVALID_ARGUMENT", err.Error(), err)
 	}
 
 	since := time.Now().Add(-duration)
 
-	emails, err := repo.ListEmailsSince(ctx, since, subject, limit)
+	emails, err := repo.ListEmailsSince(ctx, since, subject, v.Limit)
 	if err != nil {
 		return newCommandError("INTERNAL_ERROR", "failed to query messages", err)
 	}
@@ -327,6 +322,15 @@ func runView(ctx context.Context, env environment, args []string) error {
 	}
 
 	return nil
+}
+
+func (v *VersionCmd) Run(*CmdContext) error {
+	printVersion()
+	return nil
+}
+
+func printVersion() {
+	fmt.Printf("mailhako-desk %s (commit %s, built %s)\n", version, commit, date)
 }
 
 type environment struct {
@@ -349,19 +353,6 @@ func (e environment) newStore() (*storage.FileStore, error) {
 		return nil, err
 	}
 	return storage.New(base)
-}
-
-type verbosityFlag struct {
-	count int
-}
-
-func (v *verbosityFlag) String() string {
-	return fmt.Sprint(v.count)
-}
-
-func (v *verbosityFlag) Set(_ string) error {
-	v.count++
-	return nil
 }
 
 type commandError struct {
@@ -486,31 +477,4 @@ func interactivePrompt(authURL string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(code), nil
-}
-
-func printRootUsage() {
-	fmt.Println("Usage: mailhako-desk [global options] <command> [command options]")
-	fmt.Println()
-	fmt.Println("Commands:")
-	fmt.Println("  pull       Fetch new emails")
-	fmt.Println("  view       View stored emails")
-	fmt.Println("  version    Show version information")
-	fmt.Println()
-	fmt.Println("Global options:")
-	fmt.Println("  --config <path>   Specify configuration file path")
-	fmt.Println("  -v, -vv, --verbose  Increase log verbosity")
-	fmt.Println("  --version        Print version and exit")
-}
-
-func printPullUsage() {
-	fmt.Println("Usage: mailhako-desk pull --ago <duration>")
-	fmt.Println("  --ago <duration>   Duration such as 30d, 12h, 45m")
-}
-
-func printViewUsage() {
-	fmt.Println("Usage: mailhako-desk view [options]")
-	fmt.Println("  --message-id <id>   Show a specific message")
-	fmt.Println("  --ago <duration>    List messages within the duration")
-	fmt.Println("  --subject <text>    Filter listed messages by subject")
-	fmt.Println("  --limit <number>    Maximum messages to display (default 50)")
 }
