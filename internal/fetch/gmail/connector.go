@@ -3,6 +3,7 @@ package gmail
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"time"
 
@@ -121,7 +122,8 @@ func IsRateLimitError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if gerr, ok := err.(*googleapi.Error); ok {
+	var gerr *googleapi.Error
+	if errors.As(err, &gerr) {
 		return gerr.Code == 429
 	}
 	return false

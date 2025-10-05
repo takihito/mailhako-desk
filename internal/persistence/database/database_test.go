@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -115,5 +116,54 @@ func TestEmailCRUD(t *testing.T) {
 
 	if err := repo.DeleteEmailByMessageID(ctx, email.MessageID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound when deleting non-existent record, got %v", err)
+	}
+}
+
+func TestListEmailsSince(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	repo, err := Open(ctx, filepath.Join(dir, "emails.sqlite"))
+	if err != nil {
+		t.Fatalf("Open returned error: %v", err)
+	}
+	t.Cleanup(func() {
+		repo.Close()
+	})
+
+	baseTime := time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 3; i++ {
+		email := Email{
+			MessageID:    fmt.Sprintf("<%d@example.com>", i),
+			FromAddress:  "alice@example.com",
+			Subject:      fmt.Sprintf("Subject %d", i),
+			ToAddresses:  "bob@example.com",
+			ReceivedAt:   baseTime.Add(time.Duration(i) * time.Hour),
+			BodyFilePath: fmt.Sprintf("/tmp/messages/%d", i),
+		}
+		if _, err := repo.CreateEmail(ctx, email); err != nil {
+			t.Fatalf("CreateEmail failed: %v", err)
+		}
+	}
+
+	emails, err := repo.ListEmailsSince(ctx, baseTime.Add(30*time.Minute), "subject", 10)
+	if err != nil {
+		t.Fatalf("ListEmailsSince returned error: %v", err)
+	}
+	if len(emails) != 2 {
+		t.Fatalf("expected 2 emails, got %d", len(emails))
+	}
+	if emails[0].MessageID != "<2@example.com>" {
+		t.Fatalf("expected most recent email first, got %s", emails[0].MessageID)
+	}
+
+	emails, err = repo.ListEmailsSince(ctx, baseTime.Add(-time.Hour), "Subject 1", 5)
+	if err != nil {
+		t.Fatalf("ListEmailsSince with filter returned error: %v", err)
+	}
+	if len(emails) != 1 || emails[0].MessageID != "<1@example.com>" {
+		t.Fatalf("subject filter mismatch: %v", emails)
 	}
 }

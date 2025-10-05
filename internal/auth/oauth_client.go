@@ -18,19 +18,28 @@ type GoogleOAuthClient struct {
 
 // NewGoogleOAuthClient constructs an OAuth client from Gmail configuration.
 func NewGoogleOAuthClient(cfg config.GmailConfig) (*GoogleOAuthClient, error) {
+	oauthConfig, err := GmailOAuthConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return &GoogleOAuthClient{config: oauthConfig}, nil
+}
+
+// GmailOAuthConfig builds an oauth2.Config for Gmail based on the provided
+// settings.
+func GmailOAuthConfig(cfg config.GmailConfig) (*oauth2.Config, error) {
 	if len(cfg.Scopes) == 0 {
 		return nil, errors.New("at least one gmail scope must be configured")
 	}
 
-	oauthConfig := &oauth2.Config{
+	return &oauth2.Config{
 		ClientID:     cfg.ClientID,
 		ClientSecret: cfg.ClientSecret,
 		Endpoint:     google.Endpoint,
 		RedirectURL:  cfg.RedirectURI,
 		Scopes:       cfg.Scopes,
-	}
-
-	return &GoogleOAuthClient{config: oauthConfig}, nil
+	}, nil
 }
 
 func (c *GoogleOAuthClient) AuthorizationURL(state string) string {

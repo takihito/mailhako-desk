@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -221,6 +222,84 @@ func (r *Repository) DeleteEmailByMessageID(ctx context.Context, messageID strin
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ListEmailsSince returns emails received at or after the provided timestamp.
+// Results are ordered by received_at descending.
+func (r *Repository) ListEmailsSince(ctx context.Context, since time.Time, subjectFilter string, limit int) ([]Email, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("limit must be positive")
+	}
+
+	query := `
+		SELECT
+			id,
+			message_id,
+			from_address,
+			to_addresses,
+			cc_addresses,
+			bcc_addresses,
+			subject,
+			received_at,
+			body_file_path,
+			created_at
+		FROM emails
+		WHERE received_at >= ?`
+	args := []any{toDBTime(since)}
+
+	if strings.TrimSpace(subjectFilter) != "" {
+		query += " AND LOWER(subject) LIKE ?"
+		args = append(args, "%"+strings.ToLower(subjectFilter)+"%")
+	}
+
+	query += " ORDER BY received_at DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query emails: %w", err)
+	}
+	defer rows.Close()
+
+	var emails []Email
+	for rows.Next() {
+		var (
+			email      Email
+			receivedAt string
+			createdAt  string
+		)
+		if err := rows.Scan(
+			&email.ID,
+			&email.MessageID,
+			&email.FromAddress,
+			&email.ToAddresses,
+			&email.CCAddresses,
+			&email.BCCAddresses,
+			&email.Subject,
+			&receivedAt,
+			&email.BodyFilePath,
+			&createdAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan email: %w", err)
+		}
+		received, err := fromDBTime(receivedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse received_at: %w", err)
+		}
+		created, err := fromDBTime(createdAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse created_at: %w", err)
+		}
+		email.ReceivedAt = received
+		email.CreatedAt = created
+		emails = append(emails, email)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate emails: %w", err)
+	}
+
+	return emails, nil
 }
 
 func enablePragmas(ctx context.Context, db *sql.DB) error {
