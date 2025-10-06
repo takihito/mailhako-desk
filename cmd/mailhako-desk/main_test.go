@@ -13,6 +13,7 @@ func TestParseAgo(t *testing.T) {
 		wantErr bool
 	}{
 		{"days", "3d", 72 * time.Hour, false},
+		{"leading plus", "+3d", 72 * time.Hour, false},
 		{"hours", "12h", 12 * time.Hour, false},
 		{"minutes", "45m", 45 * time.Minute, false},
 		{"uppercase", "2D", 48 * time.Hour, false},

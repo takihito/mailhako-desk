@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -454,28 +454,12 @@ func parseAgo(value string) (time.Duration, error) {
 	}
 }
 
+// parsePositiveInt converts a decimal string into a positive int. We delegate
+// the heavy lifting to strconv.Atoi so that invalid syntax
 func parsePositiveInt(value string) (int, error) {
-	if value == "" {
-		return 0, fmt.Errorf("not a number")
-	}
-	// Runes for ASCII digits. We intentionally only accept 0-9 to keep the
-	// parsing logic simple and predictable.
-	const zeroDigit rune = '0'
-	const nineDigit rune = '9'
-
-	num := 0
-	for _, r := range value {
-		// Each loop gives us a single rune from the input. If it's outside the
-		// ASCII digit range we reject the input as non-numeric.
-		if r < zeroDigit || r > nineDigit {
-			return 0, fmt.Errorf("not a number")
-		}
-		// Convert the rune (eg. '7') to its numeric value (7).
-		digit := int(r - zeroDigit)
-		if num > (math.MaxInt-digit)/10 {
-			return 0, fmt.Errorf("value out of range")
-		}
-		num = num*10 + digit
+	num, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, err
 	}
 	if num <= 0 {
 		return 0, fmt.Errorf("not positive")
