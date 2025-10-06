@@ -148,6 +148,18 @@ func TestListEmailsSince(t *testing.T) {
 		}
 	}
 
+	special := Email{
+		MessageID:    "<special@example.com>",
+		FromAddress:  "alice@example.com",
+		Subject:      "Budget_2025 100%",
+		ToAddresses:  "bob@example.com",
+		ReceivedAt:   baseTime.Add(4 * time.Hour),
+		BodyFilePath: "/tmp/messages/special",
+	}
+	if _, err := repo.CreateEmail(ctx, special); err != nil {
+		t.Fatalf("CreateEmail for special subject failed: %v", err)
+	}
+
 	emails, err := repo.ListEmailsSince(ctx, baseTime.Add(30*time.Minute), "subject", 10)
 	if err != nil {
 		t.Fatalf("ListEmailsSince returned error: %v", err)
@@ -165,5 +177,13 @@ func TestListEmailsSince(t *testing.T) {
 	}
 	if len(emails) != 1 || emails[0].MessageID != "<1@example.com>" {
 		t.Fatalf("subject filter mismatch: %v", emails)
+	}
+
+	emails, err = repo.ListEmailsSince(ctx, baseTime.Add(-time.Hour), "Budget_2025 100%", 5)
+	if err != nil {
+		t.Fatalf("ListEmailsSince with escaped filter returned error: %v", err)
+	}
+	if len(emails) != 1 || emails[0].MessageID != special.MessageID {
+		t.Fatalf("escaped subject filter mismatch: %v", emails)
 	}
 }

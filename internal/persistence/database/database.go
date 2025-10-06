@@ -248,8 +248,8 @@ func (r *Repository) ListEmailsSince(ctx context.Context, since time.Time, subje
 	args := []any{toDBTime(since)}
 
 	if strings.TrimSpace(subjectFilter) != "" {
-		query += " AND LOWER(subject) LIKE ?"
-		args = append(args, "%"+strings.ToLower(subjectFilter)+"%")
+		query += " AND LOWER(subject) LIKE ? ESCAPE '\\'"
+		args = append(args, "%"+escapeLike(strings.ToLower(subjectFilter))+"%")
 	}
 
 	query += " ORDER BY received_at DESC LIMIT ?"
@@ -338,4 +338,11 @@ func fromDBTime(value string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return parsed, nil
+}
+
+func escapeLike(value string) string {
+	value = strings.ReplaceAll(value, "\\", "\\\\")
+	value = strings.ReplaceAll(value, "%", "\\%")
+	value = strings.ReplaceAll(value, "_", "\\_")
+	return value
 }
