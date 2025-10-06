@@ -19,6 +19,7 @@ import (
 	"github.com/takeda-akihito/mailhako-desk/internal/config"
 	"github.com/takeda-akihito/mailhako-desk/internal/fetch"
 	gmailconnector "github.com/takeda-akihito/mailhako-desk/internal/fetch/gmail"
+	imapconnector "github.com/takeda-akihito/mailhako-desk/internal/fetch/imap"
 	"github.com/takeda-akihito/mailhako-desk/internal/logging"
 	"github.com/takeda-akihito/mailhako-desk/internal/pathutil"
 	"github.com/takeda-akihito/mailhako-desk/internal/persistence/database"
@@ -189,33 +190,22 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 
 	processor := fetch.NewProcessor(repo, store)
 
-	credManager, err := auth.NewGoogleCredentialManager(env.cfg.Gmail)
+	fetcher, provider, cleanup, err := env.createFetcher(ctx, processor)
 	if err != nil {
-		return newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+		return err
+	}
+	if cleanup != nil {
+		defer cleanup()
 	}
 
-	oauthConfig, err := auth.GmailOAuthConfig(env.cfg.Gmail)
-	if err != nil {
-		return newCommandError("CONFIG_ERROR", "failed to prepare oauth configuration", err)
+	env.logger.Info("pull started", "provider", provider, "since", since.Format(time.RFC3339))
+
+	account := env.cfg.Gmail.Account
+	if provider == "imap" {
+		account = env.cfg.IMAP.Username
 	}
 
-	token, err := credManager.GetToken(ctx, interactivePrompt)
-	if err != nil {
-		return newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
-	}
-
-	httpClient := oauthConfig.Client(ctx, token)
-	service, err := gmailapi.NewService(ctx, option.WithHTTPClient(httpClient))
-	if err != nil {
-		return newCommandError("NETWORK_ERROR", "failed to initialise Gmail API client", err)
-	}
-
-	connector := gmailconnector.NewConnector(gmailconnector.NewAPIClient(service, "me"))
-	fetcher := fetch.NewFetcher(connector, processor)
-
-	env.logger.Info("pull started", "since", since.Format(time.RFC3339))
-
-	result, err := fetcher.FetchSince(ctx, env.cfg.Gmail.Account, since)
+	result, err := fetcher.FetchSince(ctx, account, since)
 	if err != nil {
 		if gmailconnector.IsRateLimitError(err) {
 			return newCommandError("NETWORK_ERROR", "gmail API rate limit exceeded", err)
@@ -224,6 +214,7 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 	}
 
 	env.logger.Info("pull completed",
+		"provider", provider,
 		"processed", result.Processed,
 		"skipped", result.SkippedExisting,
 		"totalIDs", result.TotalIDs,
@@ -355,6 +346,41 @@ func (e environment) newStore() (*storage.FileStore, error) {
 		return nil, err
 	}
 	return storage.New(base)
+}
+
+func (e environment) createFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
+	if e.cfg.IMAP.Enabled() {
+		connector := imapconnector.NewConnector(e.cfg.IMAP)
+		return fetch.NewFetcher(connector, processor), "imap", nil, nil
+	}
+
+	if strings.TrimSpace(e.cfg.Gmail.ClientID) == "" {
+		return nil, "", nil, newCommandError("CONFIG_ERROR", "no mail provider configured", fmt.Errorf("missing gmail.clientId or imap.server"))
+	}
+
+	credManager, err := auth.NewGoogleCredentialManager(e.cfg.Gmail)
+	if err != nil {
+		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+	}
+
+	oauthConfig, err := auth.GmailOAuthConfig(e.cfg.Gmail)
+	if err != nil {
+		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to prepare oauth configuration", err)
+	}
+
+	token, err := credManager.GetToken(ctx, interactivePrompt)
+	if err != nil {
+		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
+	}
+
+	httpClient := oauthConfig.Client(ctx, token)
+	service, err := gmailapi.NewService(ctx, option.WithHTTPClient(httpClient))
+	if err != nil {
+		return nil, "", nil, newCommandError("NETWORK_ERROR", "failed to initialise Gmail API client", err)
+	}
+
+	connector := gmailconnector.NewConnector(gmailconnector.NewAPIClient(service, "me"))
+	return fetch.NewFetcher(connector, processor), "gmail", nil, nil
 }
 
 type commandError struct {

@@ -3,9 +3,9 @@
 本プロジェクトは、メールサーバーに接続しメールを取得アーカイブするためのシステムです。
 接続方法は以下の手段をサポートしています。
 
-- IMAP
-- POP3
 - Gmail API
+- IMAP（単一メールボックス取得）
+- POP3（将来対応予定）
 
 ローカル環境で動作し、取得したメールはメタ情報をデータベース(SQLite)に、本文をファイルシステムに保存します。
 
@@ -70,11 +70,12 @@ gmail:
     - https://www.googleapis.com/auth/gmail.readonly
 # IMAP settings
 imap:
-  server: imap.gmail.com
+  server: imap.example.com
   port: 993
   useTLS: true
   username: <email>
-  # password: <password> # Not recommended, use OAuth2 instead
+  password: <password or app password>
+  mailbox: INBOX
 ```
 
 ## システム構成
@@ -116,8 +117,6 @@ lint:
 clean:
     rm -f $(BUILD_DIR)/$(APP_NAME)
 ```
-
-
 
 
 
