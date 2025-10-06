@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/takeda-akihito/mailhako-desk/internal/persistence/storage"
 )
 
 func TestDefaultConfigPath(t *testing.T) {
@@ -27,7 +29,10 @@ func TestLoadConfig(t *testing.T) {
 	configPath := filepath.Join(dir, "config.yaml")
 	content := []byte("log:\n  level: debug\n  format: json\n  path: \"" + filepath.Join(dir, "app.log") + "\"\n" +
 		"gmail:\n  clientId: test-client\n  clientSecret: test-secret\n  redirectUri: http://127.0.0.1:9999/\n" +
-		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n")
+		"  account: personal\n" +
+		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n" +
+		"database:\n  path: \"" + filepath.Join(dir, "emails.sqlite") + "\"\n" +
+		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n")
 
 	if err := os.WriteFile(configPath, content, 0o600); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -53,6 +58,15 @@ func TestLoadConfig(t *testing.T) {
 	if len(cfg.Gmail.Scopes) != 2 {
 		t.Fatalf("unexpected gmail scopes length: %d", len(cfg.Gmail.Scopes))
 	}
+	if cfg.Gmail.Account != "personal" {
+		t.Fatalf("unexpected gmail account: %s", cfg.Gmail.Account)
+	}
+	if cfg.Database.Path != filepath.Join(dir, "emails.sqlite") {
+		t.Fatalf("unexpected database path: %s", cfg.Database.Path)
+	}
+	if cfg.Storage.BaseDir != filepath.Join(dir, "messages") {
+		t.Fatalf("unexpected storage baseDir: %s", cfg.Storage.BaseDir)
+	}
 }
 
 func TestLoadConfigValidationError(t *testing.T) {
@@ -64,6 +78,41 @@ func TestLoadConfigValidationError(t *testing.T) {
 
 	if _, err := Load(path); err == nil {
 		t.Fatal("expected validation error but got none")
+	}
+}
+
+func TestLoadConfigAppliesDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+
+	path := filepath.Join(dir, "config.yaml")
+	content := []byte("gmail:\n  clientId: a\n  clientSecret: b\n  redirectUri: http://127.0.0.1:9999/\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatalf("failed to write config file: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	defaultDB, err := defaultDatabasePath()
+	if err != nil {
+		t.Fatalf("defaultDatabasePath returned error: %v", err)
+	}
+	if cfg.Database.Path != defaultDB {
+		t.Fatalf("expected database path %q, got %q", defaultDB, cfg.Database.Path)
+	}
+
+	defaultStore, err := storage.DefaultBaseDir()
+	if err != nil {
+		t.Fatalf("DefaultBaseDir returned error: %v", err)
+	}
+	if cfg.Storage.BaseDir != defaultStore {
+		t.Fatalf("expected storage base %q, got %q", defaultStore, cfg.Storage.BaseDir)
+	}
+	if cfg.Gmail.Account != "gmail" {
+		t.Fatalf("expected default account 'gmail', got %q", cfg.Gmail.Account)
 	}
 }
 

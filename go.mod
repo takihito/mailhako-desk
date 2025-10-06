@@ -3,6 +3,7 @@ module github.com/takeda-akihito/mailhako-desk
 go 1.24.2
 
 require (
+	github.com/alecthomas/kong v1.12.1
 	golang.org/x/oauth2 v0.31.0
 	google.golang.org/api v0.251.0
 	gopkg.in/yaml.v3 v3.0.1

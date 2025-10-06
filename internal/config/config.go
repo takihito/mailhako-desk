@@ -5,14 +5,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/takeda-akihito/mailhako-desk/internal/persistence/storage"
 	"gopkg.in/yaml.v3"
 )
 
 // Config represents top-level application configuration.
 type Config struct {
-	Logging LoggingConfig `yaml:"log"`
-	Gmail   GmailConfig   `yaml:"gmail"`
+	Logging  LoggingConfig  `yaml:"log"`
+	Gmail    GmailConfig    `yaml:"gmail"`
+	Database DatabaseConfig `yaml:"database"`
+	Storage  StorageConfig  `yaml:"storage"`
 }
 
 // LoggingConfig contains logger settings.
@@ -51,6 +55,10 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("decode config: %w", err)
 	}
 
+	if err := cfg.applyDefaults(); err != nil {
+		return cfg, fmt.Errorf("apply defaults: %w", err)
+	}
+
 	if err := cfg.validate(); err != nil {
 		return cfg, fmt.Errorf("validate config: %w", err)
 	}
@@ -77,7 +85,13 @@ func (c Config) validate() error {
 	if err := c.Logging.validate(); err != nil {
 		return err
 	}
-	return c.Gmail.validate()
+	if err := c.Gmail.validate(); err != nil {
+		return err
+	}
+	if err := c.Database.validate(); err != nil {
+		return err
+	}
+	return c.Storage.validate()
 }
 
 func (l LoggingConfig) validate() error {
@@ -104,6 +118,7 @@ type GmailConfig struct {
 	RedirectURI     string   `yaml:"redirectUri"`
 	Scopes          []string `yaml:"scopes"`
 	CredentialsPath string   `yaml:"credentialsPath"`
+	Account         string   `yaml:"account"`
 }
 
 func (g GmailConfig) validate() error {
@@ -122,4 +137,73 @@ func (g GmailConfig) validate() error {
 		}
 	}
 	return nil
+}
+
+// DatabaseConfig holds SQLite storage settings.
+type DatabaseConfig struct {
+	Path string `yaml:"path"`
+}
+
+func (d *DatabaseConfig) applyDefaults() error {
+	if d.Path != "" {
+		return nil
+	}
+	path, err := defaultDatabasePath()
+	if err != nil {
+		return err
+	}
+	d.Path = path
+	return nil
+}
+
+func (d DatabaseConfig) validate() error {
+	if strings.TrimSpace(d.Path) == "" {
+		return fmt.Errorf("database.path must not be empty")
+	}
+	return nil
+}
+
+// StorageConfig describes where message bodies are stored.
+type StorageConfig struct {
+	BaseDir string `yaml:"baseDir"`
+}
+
+func (s *StorageConfig) applyDefaults() error {
+	if s.BaseDir != "" {
+		return nil
+	}
+	base, err := storage.DefaultBaseDir()
+	if err != nil {
+		return err
+	}
+	s.BaseDir = base
+	return nil
+}
+
+func (s StorageConfig) validate() error {
+	if strings.TrimSpace(s.BaseDir) == "" {
+		return fmt.Errorf("storage.baseDir must not be empty")
+	}
+	return nil
+}
+
+func (c *Config) applyDefaults() error {
+	if c.Gmail.Account == "" {
+		c.Gmail.Account = "gmail"
+	}
+	if err := c.Database.applyDefaults(); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	if err := c.Storage.applyDefaults(); err != nil {
+		return fmt.Errorf("storage: %w", err)
+	}
+	return nil
+}
+
+func defaultDatabasePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("determine user home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "share", "mailhako-desk", "emails.sqlite"), nil
 }
