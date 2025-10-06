@@ -19,6 +19,7 @@ func TestParseAgo(t *testing.T) {
 		{"invalid unit", "10x", 0, true},
 		{"invalid format", "d", 0, true},
 		{"negative", "-1h", 0, true},
+		{"overflow", "9223372036854775808d", 0, true},
 	}
 
 	for _, tt := range tests {
