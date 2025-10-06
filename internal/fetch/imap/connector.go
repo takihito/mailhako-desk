@@ -34,10 +34,6 @@ func NewConnector(cfg config.IMAPConfig) *Connector {
 }
 
 func (c *Connector) ListMessageIDs(ctx context.Context, since time.Time) ([]string, error) {
-	c.mu.Lock()
-	c.uidByMessageID = make(map[string]uint32)
-	c.mu.Unlock()
-
 	cl, err := c.dial(ctx)
 	if err != nil {
 		return nil, err
@@ -69,6 +65,7 @@ func (c *Connector) ListMessageIDs(ctx context.Context, since time.Time) ([]stri
 		close(messages)
 	}()
 
+	uidMap := make(map[string]uint32)
 	var messageIDs []string
 	for msg := range messages {
 		if msg == nil || msg.Envelope == nil {
@@ -78,15 +75,17 @@ func (c *Connector) ListMessageIDs(ctx context.Context, since time.Time) ([]stri
 		if messageID == "" {
 			continue
 		}
-		c.mu.Lock()
-		c.uidByMessageID[messageID] = msg.Uid
-		c.mu.Unlock()
+		uidMap[messageID] = msg.Uid
 		messageIDs = append(messageIDs, messageID)
 	}
 
 	if err := <-done; err != nil {
 		return nil, fmt.Errorf("imap fetch envelope: %w", err)
 	}
+
+	c.mu.Lock()
+	c.uidByMessageID = uidMap
+	c.mu.Unlock()
 
 	return messageIDs, nil
 }
@@ -175,7 +174,7 @@ func (c *Connector) dial(ctx context.Context) (*client.Client, error) {
 		err error
 	)
 	if c.cfg.UseTLS {
-		tlsConfig := &tls.Config{ServerName: c.cfg.Server}
+		tlsConfig := &tls.Config{ServerName: c.cfg.Server, InsecureSkipVerify: c.cfg.TLSInsecureSkipVerify}
 		cl, err = client.DialWithDialerTLS(dialer, address, tlsConfig)
 	} else {
 		cl, err = client.DialWithDialer(dialer, address)

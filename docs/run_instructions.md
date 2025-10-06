@@ -151,4 +151,16 @@ go run ./cmd/mailhako-desk pull --ago 7d
 - 「アプリケーションの種類」を選択（例: Webアプリ, デスクトップアプリ）。
 - リダイレクトURI（例: http://localhost:8080/callback）を登録。
 - 作成すると クライアントID と クライアントシークレット が表示される。
-```
+````
+
+````
+### Gmail IMAP 設定
+
+- Gmail → 設定 → すべての設定 → メール転送と POP/IMAP → IMAP を有効。保存。
+- 認証方式を選ぶ
+- 推奨: OAuth 2.0 (XOAUTH2)。スコープは https://mail.google.com/ を要求。access_type=offline でリフレッシュトークン取得。
+- 代替: アプリ パスワード（Google アカウントで2段階認証を有効化 → アプリパスワード発行）。通常パスワードは不可。
+- 接続先
+- IMAP: imap.gmail.com, ポート 993, SSL/TLS 必須
+- SMTP(送信が必要なら): smtp.gmail.com, 587(STARTTLS) または 465(SSL)
+````

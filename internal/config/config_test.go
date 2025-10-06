@@ -33,7 +33,7 @@ func TestLoadConfig(t *testing.T) {
 		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n" +
 		"database:\n  path: \"" + filepath.Join(dir, "emails.sqlite") + "\"\n" +
 		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n" +
-		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n")
+		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n  tlsInsecureSkipVerify: true\n")
 
 	if err := os.WriteFile(configPath, content, 0o600); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -73,6 +73,9 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if cfg.IMAP.Port != 993 {
 		t.Fatalf("unexpected imap port: %d", cfg.IMAP.Port)
+	}
+	if !cfg.IMAP.TLSInsecureSkipVerify {
+		t.Fatalf("expected tlsInsecureSkipVerify to be true")
 	}
 }
 

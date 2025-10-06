@@ -217,12 +217,13 @@ func defaultDatabasePath() (string, error) {
 
 // IMAPConfig contains connection parameters for an IMAP mailbox.
 type IMAPConfig struct {
-	Server   string `yaml:"server"`
-	Port     int    `yaml:"port"`
-	UseTLS   bool   `yaml:"useTLS"`
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-	Mailbox  string `yaml:"mailbox"`
+	Server                string `yaml:"server"`
+	Port                  int    `yaml:"port"`
+	UseTLS                bool   `yaml:"useTLS"`
+	Username              string `yaml:"username"`
+	Password              string `yaml:"password"`
+	Mailbox               string `yaml:"mailbox"`
+	TLSInsecureSkipVerify bool   `yaml:"tlsInsecureSkipVerify"`
 }
 
 func (i IMAPConfig) Enabled() bool {
