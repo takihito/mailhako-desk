@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -84,7 +85,14 @@ func (c *Connector) ListMessageIDs(ctx context.Context, since time.Time) ([]stri
 	}
 
 	c.mu.Lock()
-	c.uidByMessageID = uidMap
+	// Replace contents in-place so existing readers keep seeing the same map instance.
+	// This keeps us safe even if future fetcher logic calls into the connector concurrently.
+	for k := range c.uidByMessageID {
+		delete(c.uidByMessageID, k)
+	}
+	for k, v := range uidMap {
+		c.uidByMessageID[k] = v
+	}
 	c.mu.Unlock()
 
 	return messageIDs, nil
@@ -174,7 +182,16 @@ func (c *Connector) dial(ctx context.Context) (*client.Client, error) {
 		err error
 	)
 	if c.cfg.UseTLS {
-		tlsConfig := &tls.Config{ServerName: c.cfg.Server, InsecureSkipVerify: c.cfg.TLSInsecureSkipVerify}
+		if c.cfg.TLSInsecureSkipVerify {
+			// Disable certificate verification only when explicitly requested.
+			// This should be limited to testing environments because it opens
+			// the connection to man-in-the-middle attacks.
+			slog.Default().Warn("imap tlsInsecureSkipVerify is enabled; certificate verification is skipped", "server", c.cfg.Server)
+		}
+		tlsConfig := &tls.Config{ // note: InsecureSkipVerify disables certificate checks
+			ServerName:         c.cfg.Server,
+			InsecureSkipVerify: c.cfg.TLSInsecureSkipVerify,
+		}
 		cl, err = client.DialWithDialerTLS(dialer, address, tlsConfig)
 	} else {
 		cl, err = client.DialWithDialer(dialer, address)
