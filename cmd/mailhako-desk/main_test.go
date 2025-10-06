@@ -1,11 +1,16 @@
 package main
 
 import (
+	"math"
+	"strconv"
 	"testing"
 	"time"
 )
 
 func TestParseAgo(t *testing.T) {
+	maxDays := math.MaxInt64 / int64(24*time.Hour)
+	overflowDays := strconv.FormatInt(maxDays+1, 10) + "d"
+
 	tests := []struct {
 		name    string
 		input   string
@@ -21,6 +26,7 @@ func TestParseAgo(t *testing.T) {
 		{"invalid format", "d", 0, true},
 		{"negative", "-1h", 0, true},
 		{"overflow", "9223372036854775808d", 0, true},
+		{"days overflow", overflowDays, 0, true},
 	}
 
 	for _, tt := range tests {

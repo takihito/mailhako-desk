@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -424,31 +425,29 @@ func parseAgo(value string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid --ago value: %s", value)
 	}
 	unit := value[len(value)-1]
-	amountStr := value[:len(value)-1]
-	amount, err := time.ParseDuration(amountStr + string(unit))
-	if err == nil {
-		if amount <= 0 {
-			return 0, fmt.Errorf("invalid --ago value: %s", value)
-		}
-		return amount, nil
-	}
+	amount := value[:len(value)-1]
 
-	switch unit {
-	case 'd', 'D':
-		num, convErr := parsePositiveInt(amountStr)
-		if convErr != nil {
+	switch strings.ToLower(string(unit)) {
+	case "d":
+		num, err := parsePositiveInt(amount)
+		if err != nil {
 			return 0, fmt.Errorf("invalid --ago value: %s", value)
 		}
-		return time.Duration(num) * 24 * time.Hour, nil
-	case 'h', 'H', 'm', 'M':
-		duration, convErr := time.ParseDuration(strings.ToLower(value))
-		if convErr != nil {
+		maxDays := math.MaxInt64 / int64(24*time.Hour)
+		if int64(num) > maxDays {
 			return 0, fmt.Errorf("invalid --ago value: %s", value)
 		}
-		if duration <= 0 {
+		d := time.Duration(num) * 24 * time.Hour
+		if d <= 0 {
 			return 0, fmt.Errorf("invalid --ago value: %s", value)
 		}
-		return duration, nil
+		return d, nil
+	case "h", "m", "s":
+		dur, err := time.ParseDuration(amount + strings.ToLower(string(unit)))
+		if err != nil || dur <= 0 {
+			return 0, fmt.Errorf("invalid --ago value: %s", value)
+		}
+		return dur, nil
 	default:
 		return 0, fmt.Errorf("invalid --ago unit: %c", unit)
 	}
