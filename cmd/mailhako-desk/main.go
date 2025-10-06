@@ -454,7 +454,7 @@ func parseAgo(value string) (time.Duration, error) {
 }
 
 // parsePositiveInt converts a decimal string into a positive int. We delegate
-// the heavy lifting to strconv.Atoi so that invalid syntax
+// the heavy lifting to strconv.Atoi so that invalid syntax is properly reported as an error.
 func parsePositiveInt(value string) (int, error) {
 	num, err := strconv.Atoi(value)
 	if err != nil {
