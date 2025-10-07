@@ -33,7 +33,7 @@ func TestLoadConfig(t *testing.T) {
 		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n" +
 		"database:\n  path: \"" + filepath.Join(dir, "emails.sqlite") + "\"\n" +
 		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n" +
-		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n  tlsInsecureSkipVerify: true\n")
+		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n  tlsInsecureSkipVerify: true\n  oauth2:\n    clientId: imap-client\n    clientSecret: imap-secret\n    refreshToken: refresh-token\n")
 
 	if err := os.WriteFile(configPath, content, 0o600); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -76,6 +76,9 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if !cfg.IMAP.TLSInsecureSkipVerify {
 		t.Fatalf("expected tlsInsecureSkipVerify to be true")
+	}
+	if !cfg.IMAP.OAuth2.Enabled() {
+		t.Fatalf("expected oauth2 to be enabled")
 	}
 }
 
@@ -146,6 +149,21 @@ func TestIMAPConfigValidate(t *testing.T) {
 	cfg := IMAPConfig{Server: "imap.example.com", Username: "user", Password: "pass", Port: 993}
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("validate returned error: %v", err)
+	}
+
+	oauth := IMAPConfig{Server: "imap.example.com", Username: "user", Port: 993, OAuth2: IMAPOAuthConfig{
+		ClientID:     "id",
+		ClientSecret: "secret",
+		RefreshToken: "refresh",
+		TokenURL:     "https://oauth2.googleapis.com/token",
+	}}
+	if err := oauth.validate(); err != nil {
+		t.Fatalf("validate oauth config returned error: %v", err)
+	}
+
+	oauthMissing := IMAPConfig{Server: "imap.example.com", Username: "user", Port: 993, OAuth2: IMAPOAuthConfig{RefreshToken: "refresh"}}
+	if err := oauthMissing.validate(); err == nil {
+		t.Fatalf("expected error when oauth clientId is missing")
 	}
 
 	invalid := IMAPConfig{Server: "imap.example.com", Username: "", Password: "pass", Port: 993}

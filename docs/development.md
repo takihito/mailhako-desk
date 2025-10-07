@@ -7,6 +7,8 @@
 - IMAP（単一メールボックス取得）
 - POP3（将来対応予定）
 
+IMAP では、ユーザー名＋パスワードに加えて Gmail などが要求する `XOAUTH2` での認証にも対応しています。
+
 ローカル環境で動作し、取得したメールはメタ情報をデータベース(SQLite)に、本文をファイルシステムに保存します。
 
 
@@ -76,6 +78,11 @@ imap:
   username: <email>
   password: <password or app password>
   mailbox: INBOX
+  oauth2:
+    clientId: <client_id>
+    clientSecret: <client_secret>
+    refreshToken: <refresh_token>
+    tokenURL: https://oauth2.googleapis.com/token
 ```
 
 ## システム構成
@@ -117,7 +124,5 @@ lint:
 clean:
     rm -f $(BUILD_DIR)/$(APP_NAME)
 ```
-
-
 
 

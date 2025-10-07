@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	imap "github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-sasl"
 
 	"github.com/takeda-akihito/mailhako-desk/internal/config"
 	"github.com/takeda-akihito/mailhako-desk/internal/fetch"
@@ -200,9 +204,9 @@ func (c *Connector) dial(ctx context.Context) (*client.Client, error) {
 		return nil, fmt.Errorf("dial imap server: %w", err)
 	}
 
-	if err := cl.Login(c.cfg.Username, c.cfg.Password); err != nil {
+	if err := c.authenticate(ctx, cl); err != nil {
 		cl.Logout()
-		return nil, fmt.Errorf("imap login: %w", err)
+		return nil, err
 	}
 
 	return cl, nil
@@ -229,4 +233,80 @@ func (c *Connector) storeUID(id string, uid uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.uidByMessageID[id] = uid
+}
+
+func (c *Connector) authenticate(ctx context.Context, cl *client.Client) error {
+	if c.cfg.OAuth2.Enabled() {
+		token, err := c.oauth2AccessToken(ctx)
+		if err != nil {
+			return err
+		}
+		auth := newXOAUTH2Client(c.cfg.Username, token)
+		if err := cl.Authenticate(auth); err != nil {
+			return fmt.Errorf("imap xoauth2 auth: %w", err)
+		}
+		return nil
+	}
+
+	if err := cl.Login(c.cfg.Username, c.cfg.Password); err != nil {
+		return fmt.Errorf("imap login: %w", err)
+	}
+	return nil
+}
+
+func (c *Connector) oauth2AccessToken(ctx context.Context) (string, error) {
+	form := url.Values{}
+	form.Set("client_id", c.cfg.OAuth2.ClientID)
+	form.Set("client_secret", c.cfg.OAuth2.ClientSecret)
+	form.Set("refresh_token", c.cfg.OAuth2.RefreshToken)
+	form.Set("grant_type", "refresh_token")
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.OAuth2.TokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", fmt.Errorf("create oauth token request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("execute oauth token request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return "", fmt.Errorf("oauth token request failed: %s", strings.TrimSpace(string(body)))
+	}
+
+	var token struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&token); err != nil {
+		return "", fmt.Errorf("decode oauth token response: %w", err)
+	}
+	if token.AccessToken == "" {
+		return "", fmt.Errorf("oauth token response missing access_token")
+	}
+	return token.AccessToken, nil
+}
+
+type xoauth2Client struct {
+	username string
+	token    string
+}
+
+func newXOAUTH2Client(username, token string) sasl.Client {
+	return &xoauth2Client{username: username, token: token}
+}
+
+func (c *xoauth2Client) Start() (string, []byte, error) {
+	msg := fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", c.username, c.token)
+	return "XOAUTH2", []byte(msg), nil
+}
+
+func (c *xoauth2Client) Next(challenge []byte) ([]byte, error) {
+	if len(challenge) > 0 {
+		return nil, sasl.ErrUnexpectedServerChallenge
+	}
+	return nil, nil
 }
