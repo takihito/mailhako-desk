@@ -236,21 +236,32 @@ func (c *Connector) storeUID(id string, uid uint32) {
 }
 
 func (c *Connector) authenticate(ctx context.Context, cl *client.Client) error {
+	method := "login"
+	if c.cfg.OAuth2.Enabled() {
+		method = "xoauth2"
+	}
+	logger := slog.Default().With("component", "imap_auth", "server", c.cfg.Server, "method", method)
+
 	if c.cfg.OAuth2.Enabled() {
 		token, err := c.oauth2AccessToken(ctx)
 		if err != nil {
+			logger.Error("failed to obtain oauth access token", "error", err)
 			return err
 		}
 		auth := newXOAUTH2Client(c.cfg.Username, token)
 		if err := cl.Authenticate(auth); err != nil {
+			logger.Error("imap xoauth2 authentication failed", "error", err)
 			return fmt.Errorf("imap xoauth2 auth: %w", err)
 		}
+		logger.Info("imap xoauth2 authentication succeeded")
 		return nil
 	}
 
 	if err := cl.Login(c.cfg.Username, c.cfg.Password); err != nil {
+		logger.Error("imap login authentication failed", "error", err)
 		return fmt.Errorf("imap login: %w", err)
 	}
+	logger.Info("imap login authentication succeeded")
 	return nil
 }
 

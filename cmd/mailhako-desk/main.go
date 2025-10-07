@@ -351,6 +351,11 @@ func (e environment) newStore() (*storage.FileStore, error) {
 func (e environment) createFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
 	if e.cfg.IMAP.Enabled() {
 		connector := imapconnector.NewConnector(e.cfg.IMAP)
+		method := "login"
+		if e.cfg.IMAP.OAuth2.Enabled() {
+			method = "xoauth2"
+		}
+		e.logger.Info("using imap connector", "server", e.cfg.IMAP.Server, "method", method)
 		return fetch.NewFetcher(connector, processor), "imap", nil, nil
 	}
 
@@ -360,26 +365,31 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 
 	credManager, err := auth.NewGoogleCredentialManager(e.cfg.Gmail)
 	if err != nil {
+		e.logger.Error("failed to initialise gmail credential manager", "error", err)
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
 	}
 
 	oauthConfig, err := auth.GmailOAuthConfig(e.cfg.Gmail)
 	if err != nil {
+		e.logger.Error("failed to prepare gmail oauth configuration", "error", err)
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to prepare oauth configuration", err)
 	}
 
 	token, err := credManager.GetToken(ctx, interactivePrompt)
 	if err != nil {
+		e.logger.Error("failed to obtain gmail oauth token", "error", err)
 		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
 	}
 
 	httpClient := oauthConfig.Client(ctx, token)
 	service, err := gmailapi.NewService(ctx, option.WithHTTPClient(httpClient))
 	if err != nil {
+		e.logger.Error("failed to initialise gmail api client", "error", err)
 		return nil, "", nil, newCommandError("NETWORK_ERROR", "failed to initialise Gmail API client", err)
 	}
 
 	connector := gmailconnector.NewConnector(gmailconnector.NewAPIClient(service, "me"))
+	e.logger.Info("gmail oauth authentication succeeded")
 	return fetch.NewFetcher(connector, processor), "gmail", nil, nil
 }
 
