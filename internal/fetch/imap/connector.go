@@ -288,7 +288,10 @@ func (c *Connector) oauth2AccessToken(ctx context.Context) (string, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodyReadSize))
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyReadSize))
+		if err != nil {
+			return "", fmt.Errorf("oauth token request failed (read body error: %v)", err)
+		}
 		return "", fmt.Errorf("oauth token request failed: %s", strings.TrimSpace(string(body)))
 	}
 
