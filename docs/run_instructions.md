@@ -170,7 +170,6 @@ go run ./cmd/mailhako-desk pull --ago 7d
 
 - [Gmail 用に IMAP メール クライアントの設定を選択する](https://support.google.com/mail/answer/78892?sjid=9717983581548518648-NC)
 
-````
 ### Google Cloud で OAuth クライアントID/シークレットを作成
 
 - Google Cloud Console にアクセス。
@@ -181,9 +180,7 @@ go run ./cmd/mailhako-desk pull --ago 7d
 - 「アプリケーションの種類」を選択（例: Webアプリ, デスクトップアプリ）。
 - リダイレクトURI（例: http://localhost:8080/callback）を登録。
 - 作成すると クライアントID と クライアントシークレット が表示される。
-````
 
-````
 ### Gmail IMAP 設定
 
 - Gmail → 設定 → すべての設定 → メール転送と POP/IMAP → IMAP を有効。保存。
@@ -193,28 +190,4 @@ go run ./cmd/mailhako-desk pull --ago 7d
 - 接続先
 - IMAP: imap.gmail.com, ポート 993, SSL/TLS 必須
 - SMTP(送信が必要なら): smtp.gmail.com, 587(STARTTLS) または 465(SSL)
-````
 
-### 8. Gmail IMAP (XOAUTH2) の設定例
-
-Gmail の IMAP で XOAUTH2 を利用する場合は、以下のように OAuth クライアントとリフレッシュトークンを設定します。`pull` 実行時にアクセストークンが自動取得され、IMAP の `AUTHENTICATE XOAUTH2` で認証されます。
-
-1. Google Cloud Console で「OAuth 同意画面」と「デスクトップアプリ」クライアントを作成。
-2. `https://mail.google.com/` スコープでリフレッシュトークンを取得（既存 API クライアントのトークンを流用可能）。
-3. `config.yaml` に以下を設定：
-
-   ```yaml
-   imap:
-     server: imap.gmail.com
-     port: 993
-     useTLS: true
-     username: user@gmail.com
-     mailbox: INBOX
-     oauth2:
-       clientId: <gmail_client_id>
-       clientSecret: <gmail_client_secret>
-       refreshToken: <gmail_refresh_token>
-       tokenURL: https://oauth2.googleapis.com/token
-   ```
-
-> 注意: Gmail IMAP はパスワード認証を許可していない場合があります。その場合は必ず XOAUTH2 を利用してください。認証が失敗する場合はリフレッシュトークンの有効期限やスコープを確認してください。

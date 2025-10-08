@@ -23,6 +23,11 @@ import (
 	"github.com/takeda-akihito/mailhako-desk/internal/fetch"
 )
 
+const (
+	KB              = 1024
+	maxBodyReadSize = 4 * KB // 4KBを最大読み込みサイズとして定義
+)
+
 // Connector implements fetch.Connector for IMAP mailboxes.
 type Connector struct {
 	cfg            config.IMAPConfig
@@ -187,10 +192,7 @@ func (c *Connector) dial(ctx context.Context) (*client.Client, error) {
 	)
 	if c.cfg.UseTLS {
 		if c.cfg.TLSInsecureSkipVerify {
-			// Disable certificate verification only when explicitly requested.
-			// This should be limited to testing environments because it opens
-			// the connection to man-in-the-middle attacks.
-			slog.Default().Warn("imap tlsInsecureSkipVerify is enabled; certificate verification is skipped", "server", c.cfg.Server)
+			slog.Default().Warn("SECURITY RISK: imap tlsInsecureSkipVerify is enabled; certificate verification is skipped. This exposes the connection to man-in-the-middle attacks and should ONLY be used in development or testing environments, NEVER in production.", "server", c.cfg.Server)
 		}
 		tlsConfig := &tls.Config{ // note: InsecureSkipVerify disables certificate checks
 			ServerName:         c.cfg.Server,
@@ -278,14 +280,15 @@ func (c *Connector) oauth2AccessToken(ctx context.Context) (string, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := http.DefaultClient.Do(req)
+	httpClient := &http.Client{Timeout: 10 * time.Second}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("execute oauth token request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodyReadSize))
 		return "", fmt.Errorf("oauth token request failed: %s", strings.TrimSpace(string(body)))
 	}
 
