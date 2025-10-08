@@ -1,10 +1,17 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"math"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/takeda-akihito/mailhako-desk/internal/config"
+	"github.com/takeda-akihito/mailhako-desk/internal/persistence/database"
 )
 
 func TestParseAgo(t *testing.T) {
@@ -60,5 +67,71 @@ func TestNormalizeArgs(t *testing.T) {
 		if got[i] != expected[i] {
 			t.Fatalf("normalized args[%d] = %q, want %q", i, got[i], expected[i])
 		}
+	}
+}
+
+func TestDecodeBodyPlain(t *testing.T) {
+	raw := []byte("Content-Type: text/plain; charset=\"UTF-8\"\r\n\r\nこんにちは")
+	got := decodeBody(database.Email{}, raw)
+	if string(got) != "こんにちは" {
+		t.Fatalf("decodeBody plain = %q", string(got))
+	}
+}
+
+func TestDecodeBodyQuotedPrintableISO2022JP(t *testing.T) {
+	raw := []byte("Content-Type: text/plain; charset=\"ISO-2022-JP\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=1B$B$3$s$K$A$O=1B(B")
+	got := decodeBody(database.Email{}, raw)
+	if string(got) != "こんにちは" {
+		t.Fatalf("decodeBody quoted-printable iso-2022-jp = %q", string(got))
+	}
+}
+
+func TestDecodeBodyBase64(t *testing.T) {
+	raw := []byte("Content-Type: text/plain; charset=\"UTF-8\"\r\nContent-Transfer-Encoding: base64\r\n\r\n44GT44KT44Gr44Gh44Gv")
+	got := decodeBody(database.Email{}, raw)
+	if string(got) != "こんにちは" {
+		t.Fatalf("decodeBody base64 = %q", string(got))
+	}
+}
+
+func TestDecodeBodyBase64WithNewlines(t *testing.T) {
+	raw := []byte("Content-Type: text/plain; charset=\"UTF-8\"\r\nContent-Transfer-Encoding: base64\r\n\r\n44GT44KT\r\n44Gr44Gh44Gv\r\n")
+	got := decodeBody(database.Email{}, raw)
+	if string(got) != "こんにちは" {
+		t.Fatalf("decodeBody base64 with newlines = %q", string(got))
+	}
+}
+
+func TestDecodeBodyHTML(t *testing.T) {
+	raw := []byte("Content-Type: text/html; charset=\"UTF-8\"\r\n\r\n<html><body><p>Hello<br>世界</p></body></html>")
+	got := decodeBody(database.Email{}, raw)
+	if string(got) != "Hello\n世界" {
+		t.Fatalf("decodeBody html = %q", string(got))
+	}
+}
+
+func TestViewCmdRawRequiresIdentifier(t *testing.T) {
+	t.Helper()
+
+	env := environment{
+		cfg: config.Config{
+			Database: config.DatabaseConfig{Path: ":memory:"},
+			Storage:  config.StorageConfig{BaseDir: t.TempDir()},
+		},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	cmd := ViewCmd{Raw: true}
+	err := cmd.Run(&CmdContext{Context: context.Background(), Env: env})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	var cmdErr *commandError
+	if !errors.As(err, &cmdErr) {
+		t.Fatalf("expected commandError, got %v", err)
+	}
+	if cmdErr.code != "INVALID_ARGUMENT" {
+		t.Fatalf("expected INVALID_ARGUMENT, got %s", cmdErr.code)
 	}
 }

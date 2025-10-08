@@ -2,15 +2,23 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -25,6 +33,8 @@ import (
 	"github.com/takeda-akihito/mailhako-desk/internal/persistence/database"
 	"github.com/takeda-akihito/mailhako-desk/internal/persistence/storage"
 
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
 	gmailapi "google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 )
@@ -66,10 +76,13 @@ type PullCmd struct {
 }
 
 type ViewCmd struct {
+	ID        string `name:"id" help:"Show a specific message by numeric ID"`
 	MessageID string `name:"message-id" help:"Show a specific message by Message-ID"`
 	Ago       string `help:"List messages received within the duration (e.g. 7d)"`
 	Subject   string `help:"Filter listed messages by subject substring"`
 	Limit     int    `help:"Maximum number of messages to display" default:"50"`
+	Format    string `name:"format" help:"Output format: table (default) or json" default:"table"`
+	Raw       bool   `help:"Print the stored message without decoding; requires --id or --message-id"`
 }
 
 type VersionCmd struct{}
@@ -241,16 +254,23 @@ func (v *ViewCmd) Run(kctx *CmdContext) error {
 		return newCommandError("INTERNAL_ERROR", "failed to initialise storage", err)
 	}
 
+	idStr := strings.TrimSpace(v.ID)
 	messageID := strings.TrimSpace(v.MessageID)
 	ago := strings.TrimSpace(v.Ago)
 	subject := strings.TrimSpace(v.Subject)
+	format := strings.TrimSpace(v.Format)
+	if format == "" {
+		format = "table"
+	}
+	formatLower := strings.ToLower(format)
+	hasListingOptions := ago != "" || subject != "" || v.Limit != 50 || formatLower != "table"
+
+	if v.Raw && idStr == "" && messageID == "" {
+		return newCommandError("INVALID_ARGUMENT", "--raw requires --id or --message-id", nil)
+	}
 
 	if messageID != "" {
-		limitChanged := false
-		if v.Limit != 50 {
-			limitChanged = true
-		}
-		if ago != "" || subject != "" || limitChanged {
+		if idStr != "" || hasListingOptions {
 			return newCommandError("INVALID_ARGUMENT", "--message-id cannot be combined with other options", nil)
 		}
 
@@ -267,27 +287,52 @@ func (v *ViewCmd) Run(kctx *CmdContext) error {
 			return newCommandError("INTERNAL_ERROR", "failed to load message body", err)
 		}
 
-		fmt.Printf("Message-ID: %s\n", email.MessageID)
-		fmt.Printf("From: %s\n", email.FromAddress)
-		fmt.Printf("To: %s\n", email.ToAddresses)
-		if email.CCAddresses != "" {
-			fmt.Printf("Cc: %s\n", email.CCAddresses)
-		}
-		if email.BCCAddresses != "" {
-			fmt.Printf("Bcc: %s\n", email.BCCAddresses)
-		}
-		fmt.Printf("Subject: %s\n", email.Subject)
-		fmt.Printf("Received: %s\n", email.ReceivedAt.Format(time.RFC3339))
-		fmt.Printf("Body File: %s\n\n", email.BodyFilePath)
-		fmt.Print(string(body))
-		if len(body) > 0 && body[len(body)-1] != '\n' {
-			fmt.Println()
+		if v.Raw {
+			printEmailDetail(email, body)
+		} else {
+			decodedBody := decodeBody(email, body)
+			printEmailDetail(email, decodedBody)
 		}
 		return nil
 	}
 
+	if idStr != "" {
+		if messageID != "" || hasListingOptions {
+			return newCommandError("INVALID_ARGUMENT", "--id cannot be combined with other options", nil)
+		}
+		idValue, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil || idValue <= 0 {
+			return newCommandError("INVALID_ARGUMENT", "--id must be a positive integer", nil)
+		}
+
+		email, err := repo.GetEmailByID(ctx, idValue)
+		if err != nil {
+			if errors.Is(err, database.ErrNotFound) {
+				return newCommandError("NOT_FOUND", "message not found", err)
+			}
+			return newCommandError("INTERNAL_ERROR", "failed to load message", err)
+		}
+
+		body, err := store.Load(email.BodyFilePath)
+		if err != nil {
+			return newCommandError("INTERNAL_ERROR", "failed to load message body", err)
+		}
+
+		if v.Raw {
+			printEmailDetail(email, body)
+		} else {
+			decodedBody := decodeBody(email, body)
+			printEmailDetail(email, decodedBody)
+		}
+		return nil
+	}
+
+	if formatLower != "table" && formatLower != "json" {
+		return newCommandError("INVALID_ARGUMENT", "--format must be 'table' or 'json'", nil)
+	}
+
 	if ago == "" {
-		return newCommandError("MISSING_ARGUMENT", "--ago is required when --message-id is not set", nil)
+		ago = "3d"
 	}
 	if v.Limit <= 0 {
 		return newCommandError("INVALID_ARGUMENT", "--limit must be positive", nil)
@@ -310,11 +355,12 @@ func (v *ViewCmd) Run(kctx *CmdContext) error {
 		return nil
 	}
 
-	for _, email := range emails {
-		fmt.Printf("%s\t%s\t%s\n", email.MessageID, email.ReceivedAt.Format(time.RFC3339), email.Subject)
+	switch formatLower {
+	case "json":
+		return renderEmailsJSON(emails)
+	default:
+		return renderEmailsTable(emails)
 	}
-
-	return nil
 }
 
 func (v *VersionCmd) Run(*CmdContext) error {
@@ -324,6 +370,167 @@ func (v *VersionCmd) Run(*CmdContext) error {
 
 func printVersion() {
 	fmt.Printf("mailhako-desk %s (commit %s, built %s)\n", version, commit, date)
+}
+
+func renderEmailsTable(emails []database.Email) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tMessage-ID\tFrom\tTo\tDate\tSubject")
+	fmt.Fprintln(w, "--\t----------\t----\t--\t----\t-------")
+	for _, email := range emails {
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
+			email.ID,
+			email.MessageID,
+			email.FromAddress,
+			email.ToAddresses,
+			email.ReceivedAt.Format("2006-01-02 15:04"),
+			email.Subject,
+		)
+	}
+	return w.Flush()
+}
+
+func renderEmailsJSON(emails []database.Email) error {
+	type summary struct {
+		ID        int64  `json:"id"`
+		MessageID string `json:"messageId"`
+		From      string `json:"from"`
+		To        string `json:"to"`
+		CC        string `json:"cc,omitempty"`
+		BCC       string `json:"bcc,omitempty"`
+		Date      string `json:"date"`
+		Subject   string `json:"subject"`
+		BodyFile  string `json:"bodyFilePath"`
+	}
+
+	items := make([]summary, 0, len(emails))
+	for _, email := range emails {
+		items = append(items, summary{
+			ID:        email.ID,
+			MessageID: email.MessageID,
+			From:      email.FromAddress,
+			To:        email.ToAddresses,
+			CC:        email.CCAddresses,
+			BCC:       email.BCCAddresses,
+			Date:      email.ReceivedAt.Format(time.RFC3339),
+			Subject:   email.Subject,
+			BodyFile:  email.BodyFilePath,
+		})
+	}
+
+	data, err := json.MarshalIndent(items, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(data))
+	return nil
+}
+
+func printEmailDetail(email database.Email, body []byte) {
+	fmt.Printf("ID: %d\n", email.ID)
+	fmt.Printf("Message-ID: %s\n", email.MessageID)
+	fmt.Printf("From: %s\n", email.FromAddress)
+	fmt.Printf("To: %s\n", email.ToAddresses)
+	if email.CCAddresses != "" {
+		fmt.Printf("Cc: %s\n", email.CCAddresses)
+	}
+	if email.BCCAddresses != "" {
+		fmt.Printf("Bcc: %s\n", email.BCCAddresses)
+	}
+	fmt.Printf("Subject: %s\n", email.Subject)
+	fmt.Printf("Received: %s\n", email.ReceivedAt.Format(time.RFC3339))
+	fmt.Printf("Body File: %s\n\n", email.BodyFilePath)
+	fmt.Print(string(body))
+	if len(body) > 0 && body[len(body)-1] != '\n' {
+		fmt.Println()
+	}
+}
+
+func decodeBody(_ database.Email, raw []byte) []byte {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return raw
+	}
+
+	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || mediaType == "" {
+		mediaType = "text/plain"
+	}
+
+	transferEncoding := strings.ToLower(strings.TrimSpace(msg.Header.Get("Content-Transfer-Encoding")))
+	body, err := readBody(msg.Body, transferEncoding)
+	if err != nil {
+		body, _ = io.ReadAll(msg.Body)
+	}
+
+	if strings.HasPrefix(mediaType, "multipart/") {
+		boundary := params["boundary"]
+		mr := multipart.NewReader(bytes.NewReader(body), boundary)
+		for {
+			part, err := mr.NextPart()
+			if err != nil {
+				break
+			}
+			ptType, ptParams, _ := mime.ParseMediaType(part.Header.Get("Content-Type"))
+			ptTransfer := strings.ToLower(strings.TrimSpace(part.Header.Get("Content-Transfer-Encoding")))
+			partBody, err := readBody(part, ptTransfer)
+			if err != nil {
+				partBody, _ = io.ReadAll(part)
+			}
+			converted := convertCharset(partBody, ptParams["charset"])
+			if strings.Contains(ptType, "text/plain") {
+				return converted
+			}
+			if strings.Contains(ptType, "text/html") {
+				if text, err := renderHTMLToText(converted); err == nil {
+					return []byte(text)
+				}
+			}
+		}
+		return body
+	}
+
+	converted := convertCharset(body, params["charset"])
+	if strings.Contains(mediaType, "text/html") {
+		if text, err := renderHTMLToText(converted); err == nil {
+			return []byte(text)
+		}
+	}
+	return converted
+}
+
+func readBody(r io.Reader, encoding string) ([]byte, error) {
+	switch encoding {
+	case "quoted-printable":
+		return io.ReadAll(quotedprintable.NewReader(r))
+	case "base64":
+		encoded, err := io.ReadAll(r)
+		if err != nil {
+			return nil, err
+		}
+		encodedStr := strings.TrimSpace(string(encoded))
+		decoded, err := base64.StdEncoding.DecodeString(encodedStr)
+		if err != nil {
+			return nil, err
+		}
+		return decoded, nil
+	default:
+		return io.ReadAll(r)
+	}
+}
+
+func convertCharset(data []byte, charsetName string) []byte {
+	if strings.TrimSpace(charsetName) == "" {
+		return data
+	}
+	reader, err := charset.NewReaderLabel(charsetName, bytes.NewReader(data))
+	if err != nil {
+		return data
+	}
+	converted, err := io.ReadAll(reader)
+	if err != nil {
+		return data
+	}
+	return converted
 }
 
 type environment struct {
@@ -512,4 +719,28 @@ func interactivePrompt(authURL string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(code), nil
+}
+func renderHTMLToText(data []byte) (string, error) {
+	doc, err := html.Parse(bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	buf := &strings.Builder{}
+	extractText(doc, buf)
+	return strings.TrimSpace(buf.String()), nil
+}
+
+func extractText(n *html.Node, buf *strings.Builder) {
+	if n.Type == html.TextNode {
+		text := strings.TrimSpace(n.Data)
+		if text != "" {
+			if buf.Len() > 0 {
+				buf.WriteByte('\n')
+			}
+			buf.WriteString(text)
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		extractText(c, buf)
+	}
 }
