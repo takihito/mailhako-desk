@@ -167,6 +167,55 @@ func (r *Repository) GetEmailByMessageID(ctx context.Context, messageID string) 
 	return email, nil
 }
 
+// GetEmailByID retrieves an email by its primary key.
+func (r *Repository) GetEmailByID(ctx context.Context, id int64) (Email, error) {
+	var email Email
+	var receivedAt, createdAt string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT
+			id,
+			message_id,
+			from_address,
+			to_addresses,
+			cc_addresses,
+			bcc_addresses,
+			subject,
+			received_at,
+			body_file_path,
+			created_at
+		FROM emails
+		WHERE id = ?
+	`, id).Scan(
+		&email.ID,
+		&email.MessageID,
+		&email.FromAddress,
+		&email.ToAddresses,
+		&email.CCAddresses,
+		&email.BCCAddresses,
+		&email.Subject,
+		&receivedAt,
+		&email.BodyFilePath,
+		&createdAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Email{}, ErrNotFound
+	}
+	if err != nil {
+		return Email{}, fmt.Errorf("query email by id: %w", err)
+	}
+
+	email.ReceivedAt, err = fromDBTime(receivedAt)
+	if err != nil {
+		return Email{}, fmt.Errorf("parse received_at: %w", err)
+	}
+	email.CreatedAt, err = fromDBTime(createdAt)
+	if err != nil {
+		return Email{}, fmt.Errorf("parse created_at: %w", err)
+	}
+
+	return email, nil
+}
+
 // UpdateEmail updates metadata for an existing email identified by Message-ID.
 func (r *Repository) UpdateEmail(ctx context.Context, email Email) error {
 	if err := validateEmail(email); err != nil {

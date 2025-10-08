@@ -17,6 +17,7 @@ type Config struct {
 	Gmail    GmailConfig    `yaml:"gmail"`
 	Database DatabaseConfig `yaml:"database"`
 	Storage  StorageConfig  `yaml:"storage"`
+	IMAP     IMAPConfig     `yaml:"imap"`
 }
 
 // LoggingConfig contains logger settings.
@@ -91,7 +92,10 @@ func (c Config) validate() error {
 	if err := c.Database.validate(); err != nil {
 		return err
 	}
-	return c.Storage.validate()
+	if err := c.Storage.validate(); err != nil {
+		return err
+	}
+	return c.IMAP.validate()
 }
 
 func (l LoggingConfig) validate() error {
@@ -197,6 +201,9 @@ func (c *Config) applyDefaults() error {
 	if err := c.Storage.applyDefaults(); err != nil {
 		return fmt.Errorf("storage: %w", err)
 	}
+	if err := c.IMAP.applyDefaults(); err != nil {
+		return fmt.Errorf("imap: %w", err)
+	}
 	return nil
 }
 
@@ -206,4 +213,100 @@ func defaultDatabasePath() (string, error) {
 		return "", fmt.Errorf("determine user home directory: %w", err)
 	}
 	return filepath.Join(home, ".local", "share", "mailhako-desk", "emails.sqlite"), nil
+}
+
+// IMAPConfig contains connection parameters for an IMAP mailbox.
+type IMAPConfig struct {
+	Server                string          `yaml:"server"`
+	Port                  int             `yaml:"port"`
+	UseTLS                bool            `yaml:"useTLS"`
+	Username              string          `yaml:"username"`
+	Password              string          `yaml:"password"`
+	Mailbox               string          `yaml:"mailbox"`
+	TLSInsecureSkipVerify bool            `yaml:"tlsInsecureSkipVerify"`
+	OAuth2                IMAPOAuthConfig `yaml:"oauth2"`
+}
+
+func (i IMAPConfig) Enabled() bool {
+	return strings.TrimSpace(i.Server) != ""
+}
+
+func (i *IMAPConfig) applyDefaults() error {
+	if !i.Enabled() {
+		return nil
+	}
+	if i.Mailbox == "" {
+		i.Mailbox = "INBOX"
+	}
+	if i.Port == 0 {
+		if i.UseTLS {
+			i.Port = 993
+		} else {
+			i.Port = 143
+		}
+	}
+	if err := i.OAuth2.applyDefaults(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (i IMAPConfig) validate() error {
+	if !i.Enabled() {
+		return nil
+	}
+	if i.Port <= 0 || i.Port > 65535 {
+		return fmt.Errorf("imap.port must be between 1 and 65535")
+	}
+	if strings.TrimSpace(i.Username) == "" {
+		return fmt.Errorf("imap.username must not be empty")
+	}
+	if i.OAuth2.Enabled() {
+		if err := i.OAuth2.validate(); err != nil {
+			return err
+		}
+	} else if strings.TrimSpace(i.Password) == "" {
+		return fmt.Errorf("imap.password must not be empty when oauth2 is disabled")
+	}
+	return nil
+}
+
+type IMAPOAuthConfig struct {
+	ClientID     string `yaml:"clientId"`
+	ClientSecret string `yaml:"clientSecret"`
+	TokenURL     string `yaml:"tokenURL"`
+	RefreshToken string `yaml:"refreshToken"`
+}
+
+func (o IMAPOAuthConfig) Enabled() bool {
+	return strings.TrimSpace(o.RefreshToken) != ""
+}
+
+func (o *IMAPOAuthConfig) applyDefaults() error {
+	if !o.Enabled() {
+		return nil
+	}
+	if o.TokenURL == "" {
+		o.TokenURL = "https://oauth2.googleapis.com/token"
+	}
+	return nil
+}
+
+func (o IMAPOAuthConfig) validate() error {
+	if !o.Enabled() {
+		return nil
+	}
+	if strings.TrimSpace(o.ClientID) == "" {
+		return fmt.Errorf("imap.oauth2.clientId must not be empty")
+	}
+	if strings.TrimSpace(o.ClientSecret) == "" {
+		return fmt.Errorf("imap.oauth2.clientSecret must not be empty")
+	}
+	if strings.TrimSpace(o.RefreshToken) == "" {
+		return fmt.Errorf("imap.oauth2.refreshToken must not be empty")
+	}
+	if strings.TrimSpace(o.TokenURL) == "" {
+		return fmt.Errorf("imap.oauth2.tokenURL must not be empty")
+	}
+	return nil
 }

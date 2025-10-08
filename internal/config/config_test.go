@@ -32,7 +32,8 @@ func TestLoadConfig(t *testing.T) {
 		"  account: personal\n" +
 		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n" +
 		"database:\n  path: \"" + filepath.Join(dir, "emails.sqlite") + "\"\n" +
-		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n")
+		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n" +
+		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n  tlsInsecureSkipVerify: true\n  oauth2:\n    clientId: imap-client\n    clientSecret: imap-secret\n    refreshToken: refresh-token\n")
 
 	if err := os.WriteFile(configPath, content, 0o600); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -66,6 +67,18 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if cfg.Storage.BaseDir != filepath.Join(dir, "messages") {
 		t.Fatalf("unexpected storage baseDir: %s", cfg.Storage.BaseDir)
+	}
+	if !cfg.IMAP.Enabled() {
+		t.Fatalf("imap configuration should be enabled")
+	}
+	if cfg.IMAP.Port != 993 {
+		t.Fatalf("unexpected imap port: %d", cfg.IMAP.Port)
+	}
+	if !cfg.IMAP.TLSInsecureSkipVerify {
+		t.Fatalf("expected tlsInsecureSkipVerify to be true")
+	}
+	if !cfg.IMAP.OAuth2.Enabled() {
+		t.Fatalf("expected oauth2 to be enabled")
 	}
 }
 
@@ -113,6 +126,49 @@ func TestLoadConfigAppliesDefaults(t *testing.T) {
 	}
 	if cfg.Gmail.Account != "gmail" {
 		t.Fatalf("expected default account 'gmail', got %q", cfg.Gmail.Account)
+	}
+	if cfg.IMAP.Enabled() {
+		t.Fatalf("imap should be disabled when server is empty")
+	}
+}
+
+func TestIMAPConfigApplyDefaults(t *testing.T) {
+	cfg := IMAPConfig{Server: "imap.example.com", Username: "user", Password: "pass", UseTLS: true}
+	if err := cfg.applyDefaults(); err != nil {
+		t.Fatalf("applyDefaults returned error: %v", err)
+	}
+	if cfg.Port != 993 {
+		t.Fatalf("expected default TLS port 993, got %d", cfg.Port)
+	}
+	if cfg.Mailbox != "INBOX" {
+		t.Fatalf("expected default mailbox INBOX, got %s", cfg.Mailbox)
+	}
+}
+
+func TestIMAPConfigValidate(t *testing.T) {
+	cfg := IMAPConfig{Server: "imap.example.com", Username: "user", Password: "pass", Port: 993}
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("validate returned error: %v", err)
+	}
+
+	oauth := IMAPConfig{Server: "imap.example.com", Username: "user", Port: 993, OAuth2: IMAPOAuthConfig{
+		ClientID:     "id",
+		ClientSecret: "secret",
+		RefreshToken: "refresh",
+		TokenURL:     "https://oauth2.googleapis.com/token",
+	}}
+	if err := oauth.validate(); err != nil {
+		t.Fatalf("validate oauth config returned error: %v", err)
+	}
+
+	oauthMissing := IMAPConfig{Server: "imap.example.com", Username: "user", Port: 993, OAuth2: IMAPOAuthConfig{RefreshToken: "refresh"}}
+	if err := oauthMissing.validate(); err == nil {
+		t.Fatalf("expected error when oauth clientId is missing")
+	}
+
+	invalid := IMAPConfig{Server: "imap.example.com", Username: "", Password: "pass", Port: 993}
+	if err := invalid.validate(); err == nil {
+		t.Fatalf("expected validation error for missing username")
 	}
 }
 

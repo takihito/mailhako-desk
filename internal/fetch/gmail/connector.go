@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"google.golang.org/api/gmail/v1"
@@ -106,11 +107,7 @@ func (c *APIClient) GetMessageRaw(ctx context.Context, id string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	data, err := base64.URLEncoding.WithPadding(base64.NoPadding).DecodeString(msg.Raw)
-	if err != nil {
-		return nil, fmt.Errorf("decode raw message: %w", err)
-	}
-	return data, nil
+	return decodeMessage(msg.Raw)
 }
 
 // Ensure APIClient satisfies the Client interface.
@@ -127,4 +124,53 @@ func IsRateLimitError(err error) bool {
 		return gerr.Code == 429
 	}
 	return false
+}
+
+func decodeMessage(raw string) ([]byte, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("empty message")
+	}
+
+	// Gmail should return base64url without padding, but try a few strategies to be lenient.
+	strategies := []struct {
+		name string
+		fn   func(string) ([]byte, error)
+	}{
+		{
+			name: "base64url",
+			fn: func(s string) ([]byte, error) {
+				return base64.URLEncoding.WithPadding(base64.NoPadding).DecodeString(s)
+			},
+		},
+		{
+			name: "std",
+			fn: func(s string) ([]byte, error) {
+				return base64.StdEncoding.DecodeString(s)
+			},
+		},
+		{
+			name: "url+padding",
+			fn: func(s string) ([]byte, error) {
+				padding := len(s) % 4
+				if padding > 0 {
+					s += strings.Repeat("=", 4-padding)
+				}
+				return base64.URLEncoding.DecodeString(s)
+			},
+		},
+	}
+
+	var lastErr error
+	for _, strategy := range strategies {
+		data, err := strategy.fn(raw)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+	}
+
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("unable to decode message")
 }

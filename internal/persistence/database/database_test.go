@@ -83,6 +83,14 @@ func TestEmailCRUD(t *testing.T) {
 		t.Fatalf("unexpected received_at: got %v want %v", stored.ReceivedAt, email.ReceivedAt)
 	}
 
+	byID, err := repo.GetEmailByID(ctx, stored.ID)
+	if err != nil {
+		t.Fatalf("GetEmailByID returned error: %v", err)
+	}
+	if byID.MessageID != stored.MessageID {
+		t.Fatalf("GetEmailByID mismatch: got %q want %q", byID.MessageID, stored.MessageID)
+	}
+
 	updated := email
 	updated.Subject = "Updated subject"
 	updated.BodyFilePath = "/tmp/messages/updated"
@@ -116,6 +124,10 @@ func TestEmailCRUD(t *testing.T) {
 
 	if err := repo.DeleteEmailByMessageID(ctx, email.MessageID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound when deleting non-existent record, got %v", err)
+	}
+
+	if _, err := repo.GetEmailByID(ctx, 9999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for GetEmailByID on missing record, got %v", err)
 	}
 }
 

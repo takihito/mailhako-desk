@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -64,6 +65,7 @@ func NewCredentialManager(oauth OAuthClient, store TokenStore) *CredentialManage
 // GetToken returns a valid OAuth token, refreshing or performing the
 // authorization flow when necessary.
 func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*oauth2.Token, error) {
+	logger := slog.Default().With("component", "credential_manager")
 	if m == nil {
 		return nil, errors.New("credential manager is nil")
 	}
@@ -73,20 +75,25 @@ func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*o
 		if errors.Is(err, fs.ErrNotExist) {
 			token = nil
 		} else {
+			logger.Error("failed to load stored token", "error", err)
 			return nil, fmt.Errorf("load stored token: %w", err)
 		}
 	}
 
 	if m.tokenUsable(token) {
+		logger.Info("using cached oauth token")
 		return token, nil
 	}
 
 	if token != nil && token.RefreshToken != "" {
+		logger.Info("refreshing oauth token")
 		refreshed, refreshErr := m.oauth.RefreshToken(ctx, token.RefreshToken)
 		if refreshErr != nil {
 			if !errors.Is(refreshErr, ErrInvalidGrant) {
+				logger.Error("oauth token refresh failed", "error", refreshErr)
 				return nil, fmt.Errorf("refresh access token: %w", refreshErr)
 			}
+			logger.Warn("oauth refresh token invalid, clearing stored credentials")
 			if err := m.store.Clear(); err != nil {
 				return nil, fmt.Errorf("clear credentials after invalid grant: %w", err)
 			}
@@ -98,14 +105,17 @@ func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*o
 			if err := m.store.Save(refreshed); err != nil {
 				return nil, fmt.Errorf("save refreshed token: %w", err)
 			}
+			logger.Info("oauth token refreshed successfully")
 			return refreshed, nil
 		}
 	}
 
 	if prompt == nil {
+		logger.Warn("interactive oauth authorization required but prompt not provided")
 		return nil, ErrInteractiveLoginRequired
 	}
 
+	logger.Info("starting interactive oauth authorization")
 	state, err := m.state()
 	if err != nil {
 		return nil, fmt.Errorf("generate oauth state: %w", err)
@@ -132,6 +142,7 @@ func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*o
 	if err := m.store.Save(freshToken); err != nil {
 		return nil, fmt.Errorf("save new token: %w", err)
 	}
+	logger.Info("oauth token obtained via interactive flow")
 
 	return freshToken, nil
 }

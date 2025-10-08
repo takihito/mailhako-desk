@@ -64,14 +64,22 @@ sequenceDiagram
 
 ## 4. プロトコル別実装
 
-`Connector` は、設定に応じて内部で利用するクライアントを切り替えます。
+`Connector` は、設定に応じて内部で利用するクライアントを切り替えます。`config.yaml` 内で
+
+- `gmail.clientId` などの Gmail 設定が有効な場合は Gmail API コネクタ
+- `imap.server` が指定されている場合は IMAP コネクタ
+
+の順に選択されます。
 
 ### 4.1. IMAP
 
-- `https://github.com/emersion/go-imap` などのライブラリを使用します。
-- 認証は `LOGIN` または `XOAUTH2` をサポートします。
+- `github.com/emersion/go-imap`/`client` を用いて接続します。
+- 認証は `LOGIN`（ユーザー名／パスワード）と `XOAUTH2`（OAuth 2.0 アクセストークン）をサポートします。
+  - XOAUTH2 ではリフレッシュトークンからアクセストークンを取得し、`AUTHENTICATE XOAUTH2` を実行します。
+  - パスワード認証を利用する場合はアプリパスワード等の利用を推奨します。
 - `SEARCH` コマンドで `SINCE` オプションを使い、指定期間内のメールを検索します。
-- `FETCH` コマンドで `RFC822` を指定し、メール全体を取得します。
+- `FETCH` コマンド（`RFC822`）でメール全体を取得し、Message-ID と本文を抽出します。
+- 指定されたメールボックス（既定は `INBOX`）単位で取得を行います。
 
 ### 4.2. Gmail API
 

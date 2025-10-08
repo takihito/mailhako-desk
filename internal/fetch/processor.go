@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/takeda-akihito/mailhako-desk/internal/persistence/database"
+	"golang.org/x/net/html/charset"
 )
 
 // EmailRepository defines the subset of repository operations needed for
@@ -101,7 +103,7 @@ func (p *Processor) Process(ctx context.Context, account string, msg Message) (d
 		ToAddresses:  toAddresses,
 		CCAddresses:  ccAddresses,
 		BCCAddresses: bccAddresses,
-		Subject:      headers.Get("Subject"),
+		Subject:      decodeHeader(headers.Get("Subject")),
 		ReceivedAt:   receivedAt,
 		BodyFilePath: bodyPath,
 	}
@@ -117,7 +119,7 @@ func (p *Processor) Process(ctx context.Context, account string, msg Message) (d
 }
 
 func parseSingleAddress(h mail.Header, key string) (string, error) {
-	value := h.Get(key)
+	value := decodeHeader(h.Get(key))
 	if strings.TrimSpace(value) == "" {
 		return "", fmt.Errorf("header %s is empty", key)
 	}
@@ -129,7 +131,7 @@ func parseSingleAddress(h mail.Header, key string) (string, error) {
 }
 
 func parseAddressList(h mail.Header, key string) string {
-	value := h.Get(key)
+	value := decodeHeader(h.Get(key))
 	if strings.TrimSpace(value) == "" {
 		return ""
 	}
@@ -158,4 +160,17 @@ func parseReceivedAt(h mail.Header, now func() time.Time) time.Time {
 
 func isUniqueConstraintError(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "unique")
+}
+
+var wordDecoder = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
+
+func decodeHeader(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return value
+	}
+	decoded, err := wordDecoder.DecodeHeader(value)
+	if err != nil {
+		return value
+	}
+	return decoded
 }

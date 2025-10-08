@@ -3,9 +3,11 @@
 本プロジェクトは、メールサーバーに接続しメールを取得アーカイブするためのシステムです。
 接続方法は以下の手段をサポートしています。
 
-- IMAP
-- POP3
 - Gmail API
+- IMAP（単一メールボックス取得）
+- POP3（将来対応予定）
+
+IMAP では、ユーザー名＋パスワードに加えて Gmail などが要求する `XOAUTH2` での認証にも対応しています。
 
 ローカル環境で動作し、取得したメールはメタ情報をデータベース(SQLite)に、本文をファイルシステムに保存します。
 
@@ -70,11 +72,17 @@ gmail:
     - https://www.googleapis.com/auth/gmail.readonly
 # IMAP settings
 imap:
-  server: imap.gmail.com
+  server: imap.example.com
   port: 993
   useTLS: true
   username: <email>
-  # password: <password> # Not recommended, use OAuth2 instead
+  password: <password or app password>
+  mailbox: INBOX
+  oauth2:
+    clientId: <client_id>
+    clientSecret: <client_secret>
+    refreshToken: <refresh_token>
+    tokenURL: https://oauth2.googleapis.com/token
 ```
 
 ## システム構成
@@ -116,9 +124,5 @@ lint:
 clean:
     rm -f $(BUILD_DIR)/$(APP_NAME)
 ```
-
-
-
-
 
 
