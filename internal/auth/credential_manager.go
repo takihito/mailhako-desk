@@ -122,7 +122,10 @@ func (m *CredentialManager) GetToken(ctx context.Context, prompt PromptFunc) (*o
 	}
 
 	authURL := m.oauth.AuthorizationURL(state)
+	// The prompt callback is provided by the CLI (typically via internal/authflow); it opens the
+	// authorization URL, optionally captures the redirect locally, and returns the authorization code.
 	code, err := prompt(authURL)
+
 	if err != nil {
 		return nil, fmt.Errorf("authorization prompt: %w", err)
 	}
