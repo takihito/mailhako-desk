@@ -118,6 +118,24 @@ func TestPromptRejectsUnsafeCode(t *testing.T) {
 	}
 }
 
+func TestPromptManualOnlyMode(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	flow := NewFlow(logger, "")
+	flow.BrowserOpener = func(string) error { return nil }
+	flow.Input = strings.NewReader("manual-entry\n")
+
+	prompt := flow.Prompt(context.Background())
+
+	code, err := prompt("http://example.com")
+	if err != nil {
+		t.Fatalf("prompt returned error: %v", err)
+	}
+	if code != "manual-entry" {
+		t.Fatalf("prompt returned code %q, want %q", code, "manual-entry")
+	}
+}
+
 func freeLocalPort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

@@ -89,7 +89,9 @@ type ViewCmd struct {
 
 type VersionCmd struct{}
 
-type LoginCmd struct{}
+type LoginCmd struct {
+	UsePrompt bool `help:"Enter the authorization code manually instead of running a local redirect server" name:"use-prompt"`
+}
 
 type LogoutCmd struct{}
 
@@ -388,7 +390,15 @@ func (l *LoginCmd) Run(kctx *CmdContext) error {
 		return newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
 	}
 
-	flow := authflow.NewFlow(env.logger, env.cfg.Gmail.RedirectURI)
+	redirectURI := env.cfg.Gmail.RedirectURI
+	if l.UsePrompt {
+		redirectURI = ""
+	}
+
+	flow := authflow.NewFlow(env.logger, redirectURI)
+	if l.UsePrompt {
+		flow.BrowserOpener = func(string) error { return nil }
+	}
 
 	// login explicitly triggers the interactive OAuth flow (browser + redirect capture).
 	if _, err := credManager.GetToken(ctx, flow.Prompt(ctx)); err != nil {
