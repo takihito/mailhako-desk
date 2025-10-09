@@ -193,6 +193,7 @@ func captureOAuthCode(ctx context.Context, redirectURI, authURL string, opener B
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// TODO html/template.Template.Execute()
 		fmt.Fprintf(w, oauthSuccessPage, htmltmpl.HTMLEscapeString(code))
 
 		select {
