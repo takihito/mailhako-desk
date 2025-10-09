@@ -182,3 +182,13 @@ Alice
 - **ファイル出力**: 設定ファイルで `log.path` を指定することで、指定されたファイルにログを書き出します。
   - 例: `log.path: "/var/log/mailhako-desk.log"`
 - **ログローテーション**: アプリケーション自体にログローテーション機能は含めません。ファイル出力時、ログファイルの肥大化を防ぐには `logrotate` などの外部ツールと連携することを推奨します。
+
+
+## 6. `login`,`logout` コマンド
+
+- `login`
+  - OAuth認証フローを実行し、OAuth認証を行います。認証情報は、`credentials.json` に保存します。
+  - 認証フローの詳細は[`auth_design.md`](auth_design.md) を参照してください。
+- `logout`
+  - 保存された認証情報 `credentials.json` を削除し、OAuth認証をリセットします。
+

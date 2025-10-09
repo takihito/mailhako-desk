@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -133,5 +135,72 @@ func TestViewCmdRawRequiresIdentifier(t *testing.T) {
 	}
 	if cmdErr.code != "INVALID_ARGUMENT" {
 		t.Fatalf("expected INVALID_ARGUMENT, got %s", cmdErr.code)
+	}
+}
+
+func TestLogoutCmdRemovesCredentialsFile(t *testing.T) {
+	t.Helper()
+
+	tempDir := t.TempDir()
+	credPath := filepath.Join(tempDir, "credentials.json")
+	if err := os.WriteFile(credPath, []byte("token"), 0o600); err != nil {
+		t.Fatalf("failed to create credentials file: %v", err)
+	}
+
+	env := environment{
+		cfg: config.Config{
+			Database: config.DatabaseConfig{Path: ":memory:"},
+			Storage:  config.StorageConfig{BaseDir: t.TempDir()},
+			Gmail: config.GmailConfig{
+				ClientID:        "id",
+				ClientSecret:    "secret",
+				RedirectURI:     "http://127.0.0.1:8888/",
+				Scopes:          []string{"scope"},
+				CredentialsPath: credPath,
+			},
+		},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	cmd := LogoutCmd{}
+	if err := cmd.Run(&CmdContext{Context: context.Background(), Env: env}); err != nil {
+		t.Fatalf("LogoutCmd.Run returned error: %v", err)
+	}
+
+	if _, err := os.Stat(credPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected credentials file to be removed, stat error = %v", err)
+	}
+}
+
+func TestEnsureCredentialsPresentError(t *testing.T) {
+	t.Helper()
+
+	baseDir := t.TempDir()
+	env := environment{
+		cfg: config.Config{
+			Database: config.DatabaseConfig{Path: ":memory:"},
+			Storage:  config.StorageConfig{BaseDir: t.TempDir()},
+			Gmail: config.GmailConfig{
+				ClientID:        "id",
+				ClientSecret:    "secret",
+				RedirectURI:     "http://127.0.0.1:8888/",
+				Scopes:          []string{"scope"},
+				CredentialsPath: filepath.Join(baseDir, "creds.json"),
+			},
+		},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	err := env.ensureCredentialsPresent()
+	if err == nil {
+		t.Fatal("expected error when credentials file is missing")
+	}
+
+	cmdErr, ok := err.(*commandError)
+	if !ok {
+		t.Fatalf("expected commandError, got %T", err)
+	}
+	if cmdErr.code != "AUTHENTICATION_ERROR" {
+		t.Fatalf("unexpected error code: %s", cmdErr.code)
 	}
 }

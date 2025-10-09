@@ -68,6 +68,8 @@ type CLI struct {
 	ShowVersion bool       `help:"Print version information and exit" name:"version"`
 	Pull        PullCmd    `cmd:"" help:"Fetch new emails"`
 	View        ViewCmd    `cmd:"" help:"View stored emails"`
+	Login       LoginCmd   `cmd:"" help:"Authenticate with the configured Gmail account"`
+	Logout      LogoutCmd  `cmd:"" help:"Clear stored Gmail credentials"`
 	Version     VersionCmd `cmd:"" help:"Show version information"`
 }
 
@@ -86,6 +88,10 @@ type ViewCmd struct {
 }
 
 type VersionCmd struct{}
+
+type LoginCmd struct{}
+
+type LogoutCmd struct{}
 
 type CmdContext struct {
 	Context context.Context
@@ -368,6 +374,53 @@ func (v *VersionCmd) Run(*CmdContext) error {
 	return nil
 }
 
+func (l *LoginCmd) Run(kctx *CmdContext) error {
+	ctx := kctx.Context
+	env := kctx.Env
+
+	if strings.TrimSpace(env.cfg.Gmail.ClientID) == "" || strings.TrimSpace(env.cfg.Gmail.ClientSecret) == "" {
+		return newCommandError("CONFIG_ERROR", "gmail authentication is not configured", fmt.Errorf("missing gmail.clientId or gmail.clientSecret"))
+	}
+
+	credManager, err := auth.NewGoogleCredentialManager(env.cfg.Gmail)
+	if err != nil {
+		env.logger.Error("failed to initialise gmail credential manager", "error", err)
+		return newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+	}
+
+	flow := authflow.NewFlow(env.logger, env.cfg.Gmail.RedirectURI)
+
+	if _, err := credManager.GetToken(ctx, flow.Prompt(ctx)); err != nil {
+		env.logger.Error("failed to obtain gmail oauth token", "error", err)
+		return newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
+	}
+
+	fmt.Println("Login succeeded. Credentials have been stored.")
+	return nil
+}
+
+func (l *LogoutCmd) Run(kctx *CmdContext) error {
+	env := kctx.Env
+
+	path, err := auth.ResolveCredentialsPath(env.cfg.Gmail)
+	if err != nil {
+		env.logger.Error("failed to resolve credentials path", "error", err)
+		return newCommandError("CONFIG_ERROR", "failed to resolve credentials path", err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		if os.IsNotExist(err) {
+			fmt.Println("Credentials were already cleared.")
+			return nil
+		}
+		env.logger.Error("failed to delete credentials file", "path", path, "error", err)
+		return newCommandError("INTERNAL_ERROR", "failed to delete stored credentials", err)
+	}
+
+	fmt.Println("Credentials cleared.")
+	return nil
+}
+
 func printVersion() {
 	fmt.Printf("mailhako-desk %s (commit %s, built %s)\n", version, commit, date)
 }
@@ -539,6 +592,20 @@ type environment struct {
 	logger  *slog.Logger
 }
 
+func (e environment) ensureCredentialsPresent() error {
+	path, err := auth.ResolveCredentialsPath(e.cfg.Gmail)
+	if err != nil {
+		return newCommandError("CONFIG_ERROR", "failed to resolve credentials path", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return newCommandError("AUTHENTICATION_ERROR", "no stored credentials; run 'mailhako-desk login' to authenticate", err)
+		}
+		return newCommandError("AUTHENTICATION_ERROR", "failed to access stored credentials", err)
+	}
+	return nil
+}
+
 func (e environment) openRepository(ctx context.Context) (*database.Repository, error) {
 	path, err := pathutil.ExpandUser(e.cfg.Database.Path)
 	if err != nil {
@@ -570,23 +637,29 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "no mail provider configured", fmt.Errorf("missing gmail.clientId or imap.server"))
 	}
 
+	if err := e.ensureCredentialsPresent(); err != nil {
+		return nil, "", nil, err
+	}
+
 	credManager, err := auth.NewGoogleCredentialManager(e.cfg.Gmail)
 	if err != nil {
 		e.logger.Error("failed to initialise gmail credential manager", "error", err)
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
 	}
 
+	token, err := credManager.GetToken(ctx, nil)
+	if err != nil {
+		if errors.Is(err, auth.ErrInteractiveLoginRequired) {
+			return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "credentials missing; run 'mailhako-desk login' to authenticate", err)
+		}
+		e.logger.Error("failed to load gmail oauth token", "error", err)
+		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", err)
+	}
+
 	oauthConfig, err := auth.GmailOAuthConfig(e.cfg.Gmail)
 	if err != nil {
 		e.logger.Error("failed to prepare gmail oauth configuration", "error", err)
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to prepare oauth configuration", err)
-	}
-
-	flow := authflow.NewFlow(e.logger, e.cfg.Gmail.RedirectURI)
-	token, err := credManager.GetToken(ctx, flow.Prompt(ctx))
-	if err != nil {
-		e.logger.Error("failed to obtain gmail oauth token", "error", err)
-		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
 	}
 
 	httpClient := oauthConfig.Client(ctx, token)
