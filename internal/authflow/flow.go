@@ -187,8 +187,8 @@ func captureOAuthCode(ctx context.Context, redirectURI, authURL string, opener B
 		}
 		var disallowed = ` "<>#%{}|\^[]` + "\n\r\t"
 		if strings.ContainsAny(code, disallowed) {
-			logger.Warn("authorization code  may be invalid ", "code", code)
-			http.Error(w, "authorization code may be invalid", http.StatusBadRequest)
+			logger.Warn("authorization code may be invalid.", "code", code)
+			http.Error(w, "authorization code may be invalid.", http.StatusBadRequest)
 			return
 		}
 
