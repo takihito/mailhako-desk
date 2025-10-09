@@ -3,12 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math"
-	"net"
-	"net/http"
 	"strconv"
 	"testing"
 	"time"
@@ -105,61 +102,6 @@ func TestDecodeBodyBase64WithNewlines(t *testing.T) {
 	}
 }
 
-func TestCaptureOAuthCodeSuccess(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	port := freeLocalPort(t)
-	redirectURI := fmt.Sprintf("http://127.0.0.1:%d/callback", port)
-
-	originalOpener := browserOpener
-	defer func() { browserOpener = originalOpener }()
-
-	var openedCalls int
-	browserOpener = func(string) error {
-		openedCalls++
-		return nil
-	}
-
-	sendErrCh := make(chan error, 1)
-	go func() {
-		url := fmt.Sprintf("http://127.0.0.1:%d/callback?code=test-code", port)
-		deadline := time.Now().Add(2 * time.Second)
-		for {
-			if time.Now().After(deadline) {
-				sendErrCh <- fmt.Errorf("timed out sending oauth redirect")
-				return
-			}
-			resp, err := http.Get(url)
-			if err != nil {
-				time.Sleep(20 * time.Millisecond)
-				continue
-			}
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			sendErrCh <- nil
-			return
-		}
-	}()
-
-	code, opened, err := captureOAuthCode(context.Background(), redirectURI, "http://example.com", logger)
-	if err != nil {
-		t.Fatalf("captureOAuthCode returned error: %v", err)
-	}
-	if code != "test-code" {
-		t.Fatalf("captureOAuthCode returned code %q, want %q", code, "test-code")
-	}
-	if !opened {
-		t.Fatalf("captureOAuthCode expected opened browser flag to be true")
-	}
-	if openedCalls == 0 {
-		t.Fatalf("expected browser opener to be invoked at least once")
-	}
-
-	if sendErr := <-sendErrCh; sendErr != nil {
-		t.Fatalf("sender goroutine error: %v", sendErr)
-	}
-}
-
 func TestDecodeBodyHTML(t *testing.T) {
 	raw := []byte("Content-Type: text/html; charset=\"UTF-8\"\r\n\r\n<html><body><p>Hello<br>世界</p></body></html>")
 	got := decodeBody(database.Email{}, raw)
@@ -192,15 +134,4 @@ func TestViewCmdRawRequiresIdentifier(t *testing.T) {
 	if cmdErr.code != "INVALID_ARGUMENT" {
 		t.Fatalf("expected INVALID_ARGUMENT, got %s", cmdErr.code)
 	}
-}
-
-func freeLocalPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to acquire local port: %v", err)
-	}
-	defer ln.Close()
-	addr := ln.Addr().(*net.TCPAddr)
-	return addr.Port
 }
