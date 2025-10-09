@@ -256,6 +256,11 @@ func shutdownHTTPServer(server *http.Server, logger *slog.Logger) {
 }
 
 func defaultBrowserOpener(authURL string) error {
+	parsed, err := url.Parse(authURL)
+	if err != nil || !parsed.IsAbs() {
+		return fmt.Errorf("invalid authorization URL: %q", authURL)
+	}
+
 	switch runtime.GOOS {
 	case "windows":
 		return exec.Command("cmd", "/c", "start", "", authURL).Start()
