@@ -144,7 +144,7 @@ sequenceDiagram
 - ログには機密情報（アクセストークン、リフレッシュトークン、パスワードなど）は含めません。
 - 認証タイプ（Gmail API, IMAP XOAUTH2, IMAP LOGINなど） の詳細をログに記録します。
 
-## 11. CLI コマンドとの関係（変更点概要）
+## 11. CLI コマンドとの関係
 
 - **Login コマンド (`mailhako-desk login`)**
   - 認証フローは `login` コマンドでのみ実行されます。`pull` や `view` は対話的なフローを起動しません。

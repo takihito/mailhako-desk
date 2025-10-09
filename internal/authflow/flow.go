@@ -185,6 +185,12 @@ func captureOAuthCode(ctx context.Context, redirectURI, authURL string, opener B
 			http.Error(w, "authorization code missing", http.StatusBadRequest)
 			return
 		}
+		var disallowed = ` "<>#%{}|\^[]` + "\n\r\t"
+		if strings.ContainsAny(code, disallowed) {
+			logger.Warn("authorization code  may be invalid ", "code", code)
+			http.Error(w, "authorization code may be invalid", http.StatusBadRequest)
+			return
+		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, oauthSuccessPage, htmltmpl.HTMLEscapeString(code))
