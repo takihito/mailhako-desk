@@ -390,6 +390,7 @@ func (l *LoginCmd) Run(kctx *CmdContext) error {
 
 	flow := authflow.NewFlow(env.logger, env.cfg.Gmail.RedirectURI)
 
+	// login explicitly triggers the interactive OAuth flow (browser + redirect capture).
 	if _, err := credManager.GetToken(ctx, flow.Prompt(ctx)); err != nil {
 		env.logger.Error("failed to obtain gmail oauth token", "error", err)
 		return newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
@@ -647,6 +648,7 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
 	}
 
+	// pull/view refuse to start an interactive flow; nil prompt forces stored credentials to exist.
 	token, err := credManager.GetToken(ctx, nil)
 	if err != nil {
 		if errors.Is(err, auth.ErrInteractiveLoginRequired) {

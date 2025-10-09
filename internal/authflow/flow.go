@@ -45,6 +45,7 @@ func NewFlow(logger *slog.Logger, redirectURI string) *Flow {
 	}
 }
 
+// Prompt returns an auth.PromptFunc that runs the OAuth browser flow and captures the resulting code.
 func (f *Flow) Prompt(ctx context.Context) auth.PromptFunc {
 	redirect := strings.TrimSpace(f.RedirectURI)
 	logger := f.logger()
@@ -63,6 +64,7 @@ func (f *Flow) Prompt(ctx context.Context) auth.PromptFunc {
 				fmt.Println("Authorization completed in the browser.")
 				return strings.TrimSpace(code), nil
 			}
+
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					return "", err
@@ -78,13 +80,9 @@ func (f *Flow) Prompt(ctx context.Context) auth.PromptFunc {
 					}
 				}
 			}
-			if !openAuthorizationURL(authURL, opener, logger) {
-				fmt.Println("Opening the authorization URL in your browser failed. Please open it manually.")
-			}
-		} else {
-			if !openAuthorizationURL(authURL, opener, logger) {
-				fmt.Println("Opening the authorization URL in your browser failed. Please open it manually.")
-			}
+		}
+		if !openAuthorizationURL(authURL, opener, logger) {
+			fmt.Println("Opening the authorization URL in your browser failed. Please open it manually.")
 		}
 
 		return promptForAuthorizationCode(input)
