@@ -31,6 +31,10 @@ func TestLoadConfig(t *testing.T) {
 		"gmail:\n  clientId: test-client\n  clientSecret: test-secret\n  redirectUri: http://127.0.0.1:9999/\n" +
 		"  account: personal\n" +
 		"  scopes:\n    - https://mail.google.com/\n    - https://www.googleapis.com/auth/gmail.readonly\n" +
+		"outlook:\n  enabled: true\n  clientId: outlook-client\n  clientSecret: outlook-secret\n" +
+		"  tenantId: 11111111-2222-3333-4444-555555555555\n  redirectUri: http://localhost:3017/callback\n" +
+		"  account: work\n  credentialsPath: \"" + filepath.Join(dir, "outlook.json") + "\"\n" +
+		"  scopes:\n    - openid\n    - offline_access\n    - https://outlook.office.com/IMAP.AccessAsUser.All\n" +
 		"database:\n  path: \"" + filepath.Join(dir, "emails.sqlite") + "\"\n" +
 		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n" +
 		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n  tlsInsecureSkipVerify: true\n  oauth2:\n    clientId: imap-client\n    clientSecret: imap-secret\n    refreshToken: refresh-token\n")
@@ -61,6 +65,24 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if cfg.Gmail.Account != "personal" {
 		t.Fatalf("unexpected gmail account: %s", cfg.Gmail.Account)
+	}
+	if !cfg.Outlook.Enabled {
+		t.Fatalf("expected outlook to be enabled")
+	}
+	if cfg.Outlook.ClientID != "outlook-client" {
+		t.Fatalf("unexpected outlook client id: %s", cfg.Outlook.ClientID)
+	}
+	if cfg.Outlook.TenantID != "11111111-2222-3333-4444-555555555555" {
+		t.Fatalf("unexpected outlook tenant id: %s", cfg.Outlook.TenantID)
+	}
+	if cfg.Outlook.Account != "work" {
+		t.Fatalf("unexpected outlook account: %s", cfg.Outlook.Account)
+	}
+	if cfg.Outlook.CredentialsPath != filepath.Join(dir, "outlook.json") {
+		t.Fatalf("unexpected outlook credentials path: %s", cfg.Outlook.CredentialsPath)
+	}
+	if len(cfg.Outlook.Scopes) != 3 {
+		t.Fatalf("unexpected outlook scopes length: %d", len(cfg.Outlook.Scopes))
 	}
 	if cfg.Database.Path != filepath.Join(dir, "emails.sqlite") {
 		t.Fatalf("unexpected database path: %s", cfg.Database.Path)
@@ -129,6 +151,47 @@ func TestLoadConfigAppliesDefaults(t *testing.T) {
 	}
 	if cfg.IMAP.Enabled() {
 		t.Fatalf("imap should be disabled when server is empty")
+	}
+}
+
+func TestOutlookConfigApplyDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+
+	cfg := OutlookConfig{Enabled: true}
+	if err := cfg.applyDefaults(); err != nil {
+		t.Fatalf("applyDefaults returned error: %v", err)
+	}
+	if cfg.Account != "outlook" {
+		t.Fatalf("expected default account 'outlook', got %q", cfg.Account)
+	}
+	if len(cfg.Scopes) != 3 {
+		t.Fatalf("expected default scopes to be populated")
+	}
+	expectedPath := filepath.Join(dir, ".config", "mailhako-desk", "outlook_credentials.json")
+	if cfg.CredentialsPath != expectedPath {
+		t.Fatalf("unexpected default credentials path: got %q want %q", cfg.CredentialsPath, expectedPath)
+	}
+}
+
+func TestOutlookConfigValidate(t *testing.T) {
+	cfg := OutlookConfig{
+		Enabled:         true,
+		ClientID:        "client",
+		ClientSecret:    "secret",
+		TenantID:        "tenant",
+		RedirectURI:     "http://localhost:3017/callback",
+		Scopes:          []string{"openid"},
+		CredentialsPath: "/tmp/outlook.json",
+		Account:         "outlook",
+	}
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("validate returned error: %v", err)
+	}
+
+	invalid := OutlookConfig{Enabled: true}
+	if err := invalid.validate(); err == nil {
+		t.Fatalf("expected validation error for missing fields")
 	}
 }
 

@@ -25,6 +25,23 @@ func NewGoogleCredentialManager(cfg config.GmailConfig) (*CredentialManager, err
 	return NewCredentialManager(oauthClient, store), nil
 }
 
+// NewOutlookCredentialManager wires Outlook OAuth client and file token store.
+func NewOutlookCredentialManager(cfg config.OutlookConfig) (*CredentialManager, error) {
+	oauthClient, err := NewOutlookOAuthClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	credentialsPath, err := ResolveOutlookCredentialsPath(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	store := NewFileTokenStore(credentialsPath)
+
+	return NewCredentialManager(oauthClient, store), nil
+}
+
 func ResolveCredentialsPath(cfg config.GmailConfig) (string, error) {
 	credentialsPath := cfg.CredentialsPath
 	if credentialsPath != "" {
@@ -36,6 +53,23 @@ func ResolveCredentialsPath(cfg config.GmailConfig) (string, error) {
 	}
 
 	defaultPath, err := DefaultCredentialsPath()
+	if err != nil {
+		return "", fmt.Errorf("resolve default credentials path: %w", err)
+	}
+	return defaultPath, nil
+}
+
+func ResolveOutlookCredentialsPath(cfg config.OutlookConfig) (string, error) {
+	credentialsPath := cfg.CredentialsPath
+	if credentialsPath != "" {
+		expanded, err := pathutil.ExpandUser(credentialsPath)
+		if err != nil {
+			return "", fmt.Errorf("expand credentials path: %w", err)
+		}
+		return expanded, nil
+	}
+
+	defaultPath, err := DefaultOutlookCredentialsPath()
 	if err != nil {
 		return "", fmt.Errorf("resolve default credentials path: %w", err)
 	}

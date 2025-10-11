@@ -11,19 +11,34 @@ import (
 	"golang.org/x/oauth2/google"
 )
 
-// GoogleOAuthClient implements OAuthClient for Google's OAuth 2.0 endpoints.
-type GoogleOAuthClient struct {
+type configuredOAuthClient struct {
 	config *oauth2.Config
 }
 
+func newConfiguredOAuthClient(cfg *oauth2.Config) (*configuredOAuthClient, error) {
+	if cfg == nil {
+		return nil, errors.New("oauth2 config must not be nil")
+	}
+	return &configuredOAuthClient{config: cfg}, nil
+}
+
 // NewGoogleOAuthClient constructs an OAuth client from Gmail configuration.
-func NewGoogleOAuthClient(cfg config.GmailConfig) (*GoogleOAuthClient, error) {
+func NewGoogleOAuthClient(cfg config.GmailConfig) (OAuthClient, error) {
 	oauthConfig, err := GmailOAuthConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	return &GoogleOAuthClient{config: oauthConfig}, nil
+	return newConfiguredOAuthClient(oauthConfig)
+}
+
+// NewOutlookOAuthClient constructs an OAuth client from Outlook configuration.
+func NewOutlookOAuthClient(cfg config.OutlookConfig) (OAuthClient, error) {
+	oauthConfig, err := OutlookOAuthConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return newConfiguredOAuthClient(oauthConfig)
 }
 
 // GmailOAuthConfig builds an oauth2.Config for Gmail based on the provided
@@ -42,11 +57,47 @@ func GmailOAuthConfig(cfg config.GmailConfig) (*oauth2.Config, error) {
 	}, nil
 }
 
-func (c *GoogleOAuthClient) AuthorizationURL(state string) string {
+// OutlookOAuthConfig builds an oauth2.Config for Outlook based on the provided settings.
+func OutlookOAuthConfig(cfg config.OutlookConfig) (*oauth2.Config, error) {
+	if !cfg.Enabled {
+		return nil, errors.New("outlook integration is disabled")
+	}
+	if strings.TrimSpace(cfg.ClientID) == "" {
+		return nil, errors.New("outlook client id must not be empty")
+	}
+	if strings.TrimSpace(cfg.ClientSecret) == "" {
+		return nil, errors.New("outlook client secret must not be empty")
+	}
+	tenant := strings.TrimSpace(cfg.TenantID)
+	if tenant == "" {
+		return nil, errors.New("outlook tenant id must not be empty")
+	}
+	if strings.TrimSpace(cfg.RedirectURI) == "" {
+		return nil, errors.New("outlook redirect uri must not be empty")
+	}
+	if len(cfg.Scopes) == 0 {
+		return nil, errors.New("at least one outlook scope must be configured")
+	}
+
+	endpoint := oauth2.Endpoint{
+		AuthURL:  fmt.Sprintf("https://login.microsoftonline.com/%s/oauth2/v2.0/authorize", tenant),
+		TokenURL: fmt.Sprintf("https://login.microsoftonline.com/%s/oauth2/v2.0/token", tenant),
+	}
+
+	return &oauth2.Config{
+		ClientID:     cfg.ClientID,
+		ClientSecret: cfg.ClientSecret,
+		Endpoint:     endpoint,
+		RedirectURL:  cfg.RedirectURI,
+		Scopes:       cfg.Scopes,
+	}, nil
+}
+
+func (c *configuredOAuthClient) AuthorizationURL(state string) string {
 	return c.config.AuthCodeURL(state, oauth2.AccessTypeOffline)
 }
 
-func (c *GoogleOAuthClient) Exchange(ctx context.Context, code string) (*oauth2.Token, error) {
+func (c *configuredOAuthClient) Exchange(ctx context.Context, code string) (*oauth2.Token, error) {
 	token, err := c.config.Exchange(ctx, code)
 	if err != nil {
 		return nil, fmt.Errorf("exchange authorization code: %w", err)
@@ -54,7 +105,7 @@ func (c *GoogleOAuthClient) Exchange(ctx context.Context, code string) (*oauth2.
 	return token, nil
 }
 
-func (c *GoogleOAuthClient) RefreshToken(ctx context.Context, refreshToken string) (*oauth2.Token, error) {
+func (c *configuredOAuthClient) RefreshToken(ctx context.Context, refreshToken string) (*oauth2.Token, error) {
 	source := c.config.TokenSource(ctx, &oauth2.Token{RefreshToken: refreshToken})
 	token, err := source.Token()
 	if err != nil {
