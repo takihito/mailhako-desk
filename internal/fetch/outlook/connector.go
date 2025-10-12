@@ -105,12 +105,7 @@ func (c *Connector) ListMessageIDs(ctx context.Context, since time.Time) ([]stri
 	}
 
 	c.mu.Lock()
-	for k := range c.uidByMessage {
-		delete(c.uidByMessage, k)
-	}
-	for k, v := range uidMap {
-		c.uidByMessage[k] = v
-	}
+	c.uidByMessage = uidMap
 	c.mu.Unlock()
 
 	return messageIDs, nil
