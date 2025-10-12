@@ -15,6 +15,7 @@ import (
 type Config struct {
 	Logging  LoggingConfig  `yaml:"log"`
 	Gmail    GmailConfig    `yaml:"gmail"`
+	Outlook  OutlookConfig  `yaml:"outlook"`
 	Database DatabaseConfig `yaml:"database"`
 	Storage  StorageConfig  `yaml:"storage"`
 	IMAP     IMAPConfig     `yaml:"imap"`
@@ -79,6 +80,13 @@ func defaultConfig() Config {
 				"https://www.googleapis.com/auth/gmail.readonly",
 			},
 		},
+		Outlook: OutlookConfig{
+			Scopes: []string{
+				"openid",
+				"offline_access",
+				"https://outlook.office.com/IMAP.AccessAsUser.All",
+			},
+		},
 	}
 }
 
@@ -95,7 +103,10 @@ func (c Config) validate() error {
 	if err := c.Storage.validate(); err != nil {
 		return err
 	}
-	return c.IMAP.validate()
+	if err := c.IMAP.validate(); err != nil {
+		return err
+	}
+	return c.Outlook.validate()
 }
 
 func (l LoggingConfig) validate() error {
@@ -195,6 +206,9 @@ func (c *Config) applyDefaults() error {
 	if c.Gmail.Account == "" {
 		c.Gmail.Account = "gmail"
 	}
+	if err := c.Outlook.applyDefaults(); err != nil {
+		return fmt.Errorf("outlook: %w", err)
+	}
 	if err := c.Database.applyDefaults(); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
@@ -213,6 +227,84 @@ func defaultDatabasePath() (string, error) {
 		return "", fmt.Errorf("determine user home directory: %w", err)
 	}
 	return filepath.Join(home, ".local", "share", "mailhako-desk", "emails.sqlite"), nil
+}
+
+// DefaultOutlookCredentialsPath returns the default location for Outlook credentials.
+func DefaultOutlookCredentialsPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("determine user home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "mailhako-desk", "outlook_credentials.json"), nil
+}
+
+// OutlookConfig contains settings for Outlook integration.
+type OutlookConfig struct {
+	Enabled         bool     `yaml:"enabled"`
+	ClientID        string   `yaml:"clientId"`
+	ClientSecret    string   `yaml:"clientSecret"`
+	TenantID        string   `yaml:"tenantId"`
+	RedirectURI     string   `yaml:"redirectUri"`
+	Scopes          []string `yaml:"scopes"`
+	CredentialsPath string   `yaml:"credentialsPath"`
+	Account         string   `yaml:"account"`
+}
+
+func (o *OutlookConfig) applyDefaults() error {
+	if o == nil || !o.Enabled {
+		return nil
+	}
+	if o.Account == "" {
+		o.Account = "outlook"
+	}
+	if len(o.Scopes) == 0 {
+		o.Scopes = []string{
+			"openid",
+			"offline_access",
+			"https://outlook.office.com/IMAP.AccessAsUser.All",
+		}
+	}
+	if strings.TrimSpace(o.CredentialsPath) == "" {
+		path, err := DefaultOutlookCredentialsPath()
+		if err != nil {
+			return err
+		}
+		o.CredentialsPath = path
+	}
+	return nil
+}
+
+func (o OutlookConfig) validate() error {
+	if !o.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(o.ClientID) == "" {
+		return fmt.Errorf("outlook.clientId must not be empty")
+	}
+	if strings.TrimSpace(o.ClientSecret) == "" {
+		return fmt.Errorf("outlook.clientSecret must not be empty")
+	}
+	if strings.TrimSpace(o.TenantID) == "" {
+		return fmt.Errorf("outlook.tenantId must not be empty")
+	}
+	if strings.TrimSpace(o.RedirectURI) == "" {
+		return fmt.Errorf("outlook.redirectUri must not be empty")
+	}
+	if len(o.Scopes) == 0 {
+		return fmt.Errorf("outlook.scopes must not be empty")
+	}
+	for i, scope := range o.Scopes {
+		if strings.TrimSpace(scope) == "" {
+			return fmt.Errorf("outlook.scopes[%d] must not be empty", i)
+		}
+	}
+	if strings.TrimSpace(o.CredentialsPath) == "" {
+		return fmt.Errorf("outlook.credentialsPath must not be empty")
+	}
+	if strings.TrimSpace(o.Account) == "" {
+		return fmt.Errorf("outlook.account must not be empty")
+	}
+	return nil
 }
 
 // IMAPConfig contains connection parameters for an IMAP mailbox.

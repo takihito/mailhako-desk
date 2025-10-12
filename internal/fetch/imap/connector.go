@@ -94,14 +94,7 @@ func (c *Connector) ListMessageIDs(ctx context.Context, since time.Time) ([]stri
 	}
 
 	c.mu.Lock()
-	// Replace contents in-place so existing readers keep seeing the same map instance.
-	// This keeps us safe even if future fetcher logic calls into the connector concurrently.
-	for k := range c.uidByMessageID {
-		delete(c.uidByMessageID, k)
-	}
-	for k, v := range uidMap {
-		c.uidByMessageID[k] = v
-	}
+	c.uidByMessageID = uidMap
 	c.mu.Unlock()
 
 	return messageIDs, nil

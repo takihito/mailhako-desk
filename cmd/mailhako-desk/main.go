@@ -28,6 +28,7 @@ import (
 	"github.com/takeda-akihito/mailhako-desk/internal/fetch"
 	gmailconnector "github.com/takeda-akihito/mailhako-desk/internal/fetch/gmail"
 	imapconnector "github.com/takeda-akihito/mailhako-desk/internal/fetch/imap"
+	outlookconnector "github.com/takeda-akihito/mailhako-desk/internal/fetch/outlook"
 	"github.com/takeda-akihito/mailhako-desk/internal/logging"
 	"github.com/takeda-akihito/mailhako-desk/internal/pathutil"
 	"github.com/takeda-akihito/mailhako-desk/internal/persistence/database"
@@ -68,8 +69,8 @@ type CLI struct {
 	ShowVersion bool       `help:"Print version information and exit" name:"version"`
 	Pull        PullCmd    `cmd:"" help:"Fetch new emails"`
 	View        ViewCmd    `cmd:"" help:"View stored emails"`
-	Login       LoginCmd   `cmd:"" help:"Authenticate with the configured Gmail account"`
-	Logout      LogoutCmd  `cmd:"" help:"Clear stored Gmail credentials"`
+	Login       LoginCmd   `cmd:"" help:"Authenticate with the configured mail provider"`
+	Logout      LogoutCmd  `cmd:"" help:"Clear stored mail provider credentials"`
 	Version     VersionCmd `cmd:"" help:"Show version information"`
 }
 
@@ -90,10 +91,13 @@ type ViewCmd struct {
 type VersionCmd struct{}
 
 type LoginCmd struct {
-	UsePrompt bool `help:"Enter the authorization code manually instead of running a local redirect server" name:"use-prompt"`
+	Provider  string `help:"Mail provider to authenticate (gmail or outlook)" name:"provider" default:"gmail"`
+	UsePrompt bool   `help:"Enter the authorization code manually instead of running a local redirect server" name:"use-prompt"`
 }
 
-type LogoutCmd struct{}
+type LogoutCmd struct {
+	Provider string `help:"Mail provider whose stored credentials will be cleared (gmail or outlook)" name:"provider" default:"gmail"`
+}
 
 type CmdContext struct {
 	Context context.Context
@@ -222,8 +226,11 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 	env.logger.Info("pull started", "provider", provider, "since", since.Format(time.RFC3339))
 
 	account := env.cfg.Gmail.Account
-	if provider == "imap" {
+	switch provider {
+	case "imap":
 		account = env.cfg.IMAP.Username
+	case "outlook":
+		account = env.cfg.Outlook.Account
 	}
 
 	result, err := fetcher.FetchSince(ctx, account, since)
@@ -380,56 +387,124 @@ func (l *LoginCmd) Run(kctx *CmdContext) error {
 	ctx := kctx.Context
 	env := kctx.Env
 
-	if strings.TrimSpace(env.cfg.Gmail.ClientID) == "" || strings.TrimSpace(env.cfg.Gmail.ClientSecret) == "" {
-		return newCommandError("CONFIG_ERROR", "gmail authentication is not configured", fmt.Errorf("missing gmail.clientId or gmail.clientSecret"))
+	provider := strings.ToLower(strings.TrimSpace(l.Provider))
+	if provider == "" {
+		provider = "gmail"
 	}
 
-	credManager, err := auth.NewGoogleCredentialManager(env.cfg.Gmail)
-	if err != nil {
-		env.logger.Error("failed to initialise gmail credential manager", "error", err)
-		return newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
-	}
+	switch provider {
+	case "gmail":
+		if strings.TrimSpace(env.cfg.Gmail.ClientID) == "" || strings.TrimSpace(env.cfg.Gmail.ClientSecret) == "" {
+			return newCommandError("CONFIG_ERROR", "gmail authentication is not configured", fmt.Errorf("missing gmail.clientId or gmail.clientSecret"))
+		}
 
-	redirectURI := env.cfg.Gmail.RedirectURI
-	if l.UsePrompt {
-		redirectURI = ""
-	}
+		credManager, err := auth.NewGoogleCredentialManager(env.cfg.Gmail)
+		if err != nil {
+			env.logger.Error("failed to initialise gmail credential manager", "error", err)
+			return newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+		}
 
-	flow := authflow.NewFlow(env.logger, redirectURI)
-	if l.UsePrompt {
-		flow.BrowserOpener = func(string) error { return nil }
-	}
+		redirectURI := env.cfg.Gmail.RedirectURI
+		if l.UsePrompt {
+			redirectURI = ""
+		}
 
-	// login explicitly triggers the interactive OAuth flow (browser + redirect capture).
-	if _, err := credManager.GetToken(ctx, flow.Prompt(ctx)); err != nil {
-		env.logger.Error("failed to obtain gmail oauth token", "error", err)
-		return newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
-	}
+		flow := authflow.NewFlow(env.logger, redirectURI)
+		if l.UsePrompt {
+			flow.BrowserOpener = func(string) error { return nil }
+		}
 
-	fmt.Println("Login succeeded. Credentials have been stored.")
-	return nil
+		if _, err := credManager.GetToken(ctx, flow.Prompt(ctx)); err != nil {
+			env.logger.Error("failed to obtain gmail oauth token", "error", err)
+			return newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
+		}
+
+		fmt.Println("Gmail login succeeded. Credentials have been stored.")
+		return nil
+
+	case "outlook":
+		if !env.cfg.Outlook.Enabled {
+			return newCommandError("CONFIG_ERROR", "outlook authentication is not configured", fmt.Errorf("outlook integration is disabled"))
+		}
+
+		credManager, err := auth.NewOutlookCredentialManager(env.cfg.Outlook)
+		if err != nil {
+			env.logger.Error("failed to initialise outlook credential manager", "error", err)
+			return newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+		}
+
+		redirectURI := env.cfg.Outlook.RedirectURI
+		if l.UsePrompt {
+			redirectURI = ""
+		}
+
+		flow := authflow.NewFlow(env.logger, redirectURI)
+		if l.UsePrompt {
+			flow.BrowserOpener = func(string) error { return nil }
+		}
+
+		if _, err := credManager.GetToken(ctx, flow.Prompt(ctx)); err != nil {
+			env.logger.Error("failed to obtain outlook oauth token", "error", err)
+			return newCommandError("AUTHENTICATION_ERROR", "failed to obtain OAuth token", err)
+		}
+
+		fmt.Println("Outlook login succeeded. Credentials have been stored.")
+		return nil
+
+	default:
+		return newCommandError("INVALID_ARGUMENT", fmt.Sprintf("unknown provider %q", l.Provider), nil)
+	}
 }
 
 func (l *LogoutCmd) Run(kctx *CmdContext) error {
 	env := kctx.Env
-
-	path, err := auth.ResolveCredentialsPath(env.cfg.Gmail)
-	if err != nil {
-		env.logger.Error("failed to resolve credentials path", "error", err)
-		return newCommandError("CONFIG_ERROR", "failed to resolve credentials path", err)
+	provider := strings.ToLower(strings.TrimSpace(l.Provider))
+	if provider == "" {
+		provider = "gmail"
 	}
 
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			fmt.Println("Credentials were already cleared.")
-			return nil
+	switch provider {
+	case "gmail":
+		path, err := auth.ResolveCredentialsPath(env.cfg.Gmail)
+		if err != nil {
+			env.logger.Error("failed to resolve credentials path", "error", err)
+			return newCommandError("CONFIG_ERROR", "failed to resolve credentials path", err)
 		}
-		env.logger.Error("failed to delete credentials file", "path", path, "error", err)
-		return newCommandError("INTERNAL_ERROR", "failed to delete stored credentials", err)
-	}
 
-	fmt.Println("Credentials cleared.")
-	return nil
+		if err := os.Remove(path); err != nil {
+			if os.IsNotExist(err) {
+				fmt.Println("Gmail credentials were already cleared.")
+				return nil
+			}
+			env.logger.Error("failed to delete credentials file", "path", path, "error", err)
+			return newCommandError("INTERNAL_ERROR", "failed to delete stored credentials", err)
+		}
+
+		fmt.Println("Gmail credentials cleared.")
+		return nil
+
+	case "outlook":
+		path, err := auth.ResolveOutlookCredentialsPath(env.cfg.Outlook)
+		if err != nil {
+			env.logger.Error("failed to resolve outlook credentials path", "error", err)
+			return newCommandError("CONFIG_ERROR", "failed to resolve credentials path", err)
+		}
+
+		if err := os.Remove(path); err != nil {
+			if os.IsNotExist(err) {
+				fmt.Println("Outlook credentials were already cleared.")
+				return nil
+			}
+			env.logger.Error("failed to delete credentials file", "path", path, "error", err)
+			return newCommandError("INTERNAL_ERROR", "failed to delete stored credentials", err)
+		}
+
+		fmt.Println("Outlook credentials cleared.")
+		return nil
+
+	default:
+		return newCommandError("INVALID_ARGUMENT", fmt.Sprintf("unknown provider %q", l.Provider), nil)
+	}
 }
 
 func printVersion() {
@@ -644,8 +719,37 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		return fetch.NewFetcher(connector, processor), "imap", nil, nil
 	}
 
+	if e.cfg.Outlook.Enabled {
+		credManager, err := auth.NewOutlookCredentialManager(e.cfg.Outlook)
+		if err != nil {
+			e.logger.Error("failed to initialise outlook credential manager", "error", err)
+			return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+		}
+
+		token, err := credManager.GetToken(ctx, nil)
+		if err != nil {
+			if errors.Is(err, auth.ErrInteractiveLoginRequired) {
+				return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "credentials missing; run 'mailhako-desk login --provider outlook' to authenticate", err)
+			}
+			e.logger.Error("failed to load outlook oauth token", "error", err)
+			return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", err)
+		}
+		if token == nil || strings.TrimSpace(token.AccessToken) == "" {
+			return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", fmt.Errorf("access token missing"))
+		}
+
+		connector, err := outlookconnector.NewConnector(e.cfg.Outlook, credManager)
+		if err != nil {
+			e.logger.Error("failed to initialise outlook connector", "error", err)
+			return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise outlook connector", err)
+		}
+
+		e.logger.Info("using outlook connector", "account", e.cfg.Outlook.Account)
+		return fetch.NewFetcher(connector, processor), "outlook", nil, nil
+	}
+
 	if strings.TrimSpace(e.cfg.Gmail.ClientID) == "" {
-		return nil, "", nil, newCommandError("CONFIG_ERROR", "no mail provider configured", fmt.Errorf("missing gmail.clientId or imap.server"))
+		return nil, "", nil, newCommandError("CONFIG_ERROR", "no mail provider configured", fmt.Errorf("missing gmail.clientId, outlook.enabled, or imap.server"))
 	}
 
 	if err := e.ensureCredentialsPresent(); err != nil {

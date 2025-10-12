@@ -9,6 +9,7 @@
   - **クライアントの種類**: デスクトップアプリ
   - **リダイレクトURI**: `http://127.0.0.1:<任意のポート>/`
 - 上記クライアントに対応する `clientId` と `clientSecret` を控えておく。
+- Outlook (Office 365) を利用する場合は Azure Active Directory にアプリ登録を行い、`clientId` / `clientSecret` / `tenantId` と IMAP スコープ (`IMAP.AccessAsUser.All`) の委任許可を取得しておく。
 
 ## 2. ソースコードの取得
 
@@ -51,7 +52,48 @@ storage:
 
 > `credentialsPath` に指定したファイルは CLI 実行時に自動生成され、OAuth 認証で取得したトークンが保存されます。
 
-### 3.2 IMAP を利用する場合
+### 3.2 Outlook (Office 365) を利用する場合
+
+Outlook を利用するには、Gmail 設定に加えて `outlook` セクションを有効化します。Azure AD で作成したアプリ登録の資格情報を設定してください。
+
+```yaml
+log:
+  level: info
+  format: json
+
+gmail:
+  clientId: <Google OAuth クライアントID>
+  clientSecret: <Google OAuth クライアントシークレット>
+  redirectUri: http://127.0.0.1:3017/callback
+  account: gmail
+  scopes:
+    - https://mail.google.com/
+    - https://www.googleapis.com/auth/gmail.readonly
+  credentialsPath: ~/.config/mailhako-desk/credentials.json
+
+outlook:
+  enabled: true
+  clientId: <Azure AD アプリケーションID>
+  clientSecret: <Azure AD クライアントシークレット>
+  tenantId: <テナントID または common>
+  redirectUri: http://127.0.0.1:3017/callback
+  account: user@example.com
+  credentialsPath: ~/.config/mailhako-desk/outlook_credentials.json
+  scopes:
+    - openid
+    - offline_access
+    - https://outlook.office.com/IMAP.AccessAsUser.All
+
+database:
+  path: ~/.local/share/mailhako-desk/emails.sqlite
+
+storage:
+  baseDir: ~/.local/share/mailhako-desk/messages
+```
+
+> Outlook セクションを `enabled: true` にすると `pull`/`view` 時に Outlook IMAP コネクタが利用されます。初回ログインは `mailhako-desk login --provider outlook` を実行してください。
+
+### 3.3 IMAP を利用する場合
 
 Gmail 設定を空にし、代わりに IMAP セクションを設定します。
 
@@ -134,7 +176,8 @@ GOFLAGS='-trimpath' go run ./cmd/mailhako-desk --help
 go run ./cmd/mailhako-desk pull --ago 7d
 ```
 
-- Gmail API 利用時は初回実行時に表示された URL をブラウザで開き、Google アカウントにログインして認証コードを CLI に入力してください。
+- Gmail API 利用時は初回実行時に表示された URL をブラウザで開き、Google アカウントにログインして認証コードを CLI に入力してください。事前に `mailhako-desk login` でトークンを取得しておくとスムーズです。
+- Outlook を利用する場合は `mailhako-desk login --provider outlook` で Azure AD にサインインし、取得したトークンを基に IMAP へ接続します。
 - IMAP 利用時は設定した認証方式でログインし（パスワード または XOAUTH2）、`mailbox` に設定したフォルダからメッセージが取得されます。
 
 どちらのモードでも、メール本文が `storage.baseDir` 配下に、メタデータが SQLite データベースに保存されます。
@@ -158,7 +201,7 @@ go run ./cmd/mailhako-desk pull --ago 7d
 
 ## 7. 後片付け
 
-- 認証情報をリセットしたい場合は、`credentialsPath` のファイルを削除して再度 `pull` コマンドを実行してください。
+- 認証情報をリセットしたい場合は、`mailhako-desk logout`（Gmail）または `mailhako-desk logout --provider outlook` を実行し、必要に応じて `credentialsPath` のファイルを削除して再度 `pull` コマンドを実行してください。
 - 保存済みデータを全て消去する際は、`database.path` の SQLite ファイルと `storage.baseDir` 配下のディレクトリを削除します。
 
 ---
@@ -190,4 +233,3 @@ go run ./cmd/mailhako-desk pull --ago 7d
 - 接続先
 - IMAP: imap.gmail.com, ポート 993, SSL/TLS 必須
 - SMTP(送信が必要なら): smtp.gmail.com, 587(STARTTLS) または 465(SSL)
-
