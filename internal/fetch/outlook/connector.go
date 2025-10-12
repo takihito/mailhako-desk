@@ -266,6 +266,8 @@ func (c *xoauth2Client) Start() (string, []byte, error) {
 }
 
 func (c *xoauth2Client) Next(challenge []byte) ([]byte, error) {
+	// XOAUTH2 は 1 ステップで完結する認証方式であり、サーバーからの追加チャレンジは想定されない。
+	// RFC 7628 に基づき、チャレンジが届いた場合は異常として扱う。
 	if len(challenge) > 0 {
 		return nil, sasl.ErrUnexpectedServerChallenge
 	}
