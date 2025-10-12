@@ -229,7 +229,8 @@ func defaultDatabasePath() (string, error) {
 	return filepath.Join(home, ".local", "share", "mailhako-desk", "emails.sqlite"), nil
 }
 
-func defaultOutlookCredentialsPath() (string, error) {
+// DefaultOutlookCredentialsPath returns the default location for Outlook credentials.
+func DefaultOutlookCredentialsPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("determine user home directory: %w", err)
@@ -264,7 +265,7 @@ func (o *OutlookConfig) applyDefaults() error {
 		}
 	}
 	if strings.TrimSpace(o.CredentialsPath) == "" {
-		path, err := defaultOutlookCredentialsPath()
+		path, err := DefaultOutlookCredentialsPath()
 		if err != nil {
 			return err
 		}
