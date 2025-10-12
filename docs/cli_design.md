@@ -33,7 +33,7 @@ mailhako-desk pull [OPTIONS]
 1.  コマンドライン引数とグローバルオプションをパースし、バリデーションを実行します。
 2.  設定ファイル（認証情報、接続先サーバー情報など）を読み込みます。
 3.  `--ago` で指定された期間を解釈し、メールサーバーが要求する検索クエリ（例: IMAPの `SINCE`）に変換します。
-4.  設定に基づいてメールサーバー（IMAP, POP3, Gmail API）に接続し、認証を行います。
+4.  設定に基づいてメールサーバーに接続し、認証を行います。優先順位は「IMAP 設定が有効」「Outlook が enabled」「Gmail 認証情報」の順で、該当するコネクタ（汎用 IMAP / Outlook IMAP / Gmail API）を選択します。
 5.  生成したクエリを使用して、新着メールのIDリストを取得します。
 6.  ローカルDBに未保存のメールIDのみを対象とします。
 7.  各メールIDについて、ヘッダーと本文を取得します。
@@ -187,16 +187,18 @@ Alice
 ## 6. `login`,`logout` コマンド
 
 - `login`
-  - OAuth認証フローを実行し、OAuth認証を行います。認証情報は、`credentials.json` に保存します。
-  - 認証フローの詳細は[`auth_design.md`](auth_design.md) を参照してください。
+  - `--provider` で対象プロバイダを指定します（`gmail` が既定、`outlook` も指定可能）。
+  - ブラウザを用いた OAuth 認証フローを実行し、取得したトークンをプロバイダごとの資格情報ファイルに保存します。
+  - `--use-prompt` を指定するとリダイレクトサーバーを起動せず、認証コードを手入力します。
+  - 認証フローの詳細は [`auth_design.md`](auth_design.md) を参照してください。
 - `logout`
-  - 保存された認証情報 `credentials.json` を削除し、OAuth認証をリセットします。
+  - `--provider` で対象プロバイダ（`gmail` / `outlook`）を指定し、保存済みトークンファイルを削除します。
 
 ### 6.1. 書式
 
 ```bash
-mailhako-desk login
-mailhako-desk logout
+mailhako-desk login [--provider <gmail|outlook>] [--use-prompt]
+mailhako-desk logout [--provider <gmail|outlook>]
 ```
 ### 6.2. 処理フロー
 

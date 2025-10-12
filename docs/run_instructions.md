@@ -4,12 +4,22 @@
 
 ## 1. 前提条件
 
-- Go 1.24 以上がインストールされていること。
+- **Go**: バージョン 1.20 以降がインストールされていること。
+- **クライアントの種類**: デスクトップアプリ
+- **リダイレクトURI**: `http://127.0.0.1:<任意のポート>/` が利用可能であること。
+- **OS**: Linux, macOS, Windows
+
+### 1.1 Gmail API を利用する場合
+
 - Gmail API を利用するための OAuth クライアントが Google Cloud Console 上で設定済みであること。
-  - **クライアントの種類**: デスクトップアプリ
-  - **リダイレクトURI**: `http://127.0.0.1:<任意のポート>/`
 - 上記クライアントに対応する `clientId` と `clientSecret` を控えておく。
+
+### 1.2 Outlook (Office 365) を利用する場合
+
 - Outlook (Office 365) を利用する場合は Azure Active Directory にアプリ登録を行い、`clientId` / `clientSecret` / `tenantId` と IMAP スコープ (`IMAP.AccessAsUser.All`) の委任許可を取得しておく。
+
+### 1.3 IMAP を利用する場合
+- IMAP サーバーのホスト名、ポート、認証情報（ユーザ名、パスワード）を取得しておくこと
 
 ## 2. ソースコードの取得
 
@@ -93,7 +103,7 @@ storage:
 
 > Outlook セクションを `enabled: true` にすると `pull`/`view` 時に Outlook IMAP コネクタが利用されます。初回ログインは `mailhako-desk login --provider outlook` を実行してください。
 
-### 3.3 IMAP を利用する場合
+### 3.3 IMAP を利用する場合 // TODO
 
 Gmail 設定を空にし、代わりに IMAP セクションを設定します。
 
@@ -124,7 +134,7 @@ storage:
 - パスワードは平文で保存されるため、環境変数やパスワードマネージャー等での管理を推奨します。アプリパスワードや専用ユーザーを用意すると安全に運用できます。
 - Gmail など XOAUTH2 が必須のサーバーでは `oauth2` ブロックを設定してください。`password` は不要です。
 
-### 3.4 Gmail IMAP (XOAUTH2) の設定例
+### 3.4 Gmail IMAP (XOAUTH2) の設定例 // TODO
 
 Gmail の IMAP で XOAUTH2 を利用する場合は、以下のように OAuth クライアントとリフレッシュトークンを設定します。`pull` 実行時にアクセストークンが自動取得され、IMAP の `AUTHENTICATE XOAUTH2` で認証されます。
 
@@ -169,16 +179,24 @@ GOFLAGS='-trimpath' go run ./cmd/mailhako-desk --help
 ./build/mailhako-desk --help
 ```
 
-### 5.2 初回の pull（メール取得）
+### 5.2 初回の メール取得
 
 ```bash
+# プロバイダーを指定してログイン
+# Gmail を利用する場合
+go run ./cmd/mailhako-desk login --provider gmail
+# Outlook を利用する場合
+go run ./cmd/mailhako-desk login --provider outlook
+# IMAP を利用する場合 // TODO
+
 # 過去7日分のメールを取得
 go run ./cmd/mailhako-desk pull --ago 7d
 ```
 
-- Gmail API 利用時は初回実行時に表示された URL をブラウザで開き、Google アカウントにログインして認証コードを CLI に入力してください。事前に `mailhako-desk login` でトークンを取得しておくとスムーズです。
-- Outlook を利用する場合は `mailhako-desk login --provider outlook` で Azure AD にサインインし、取得したトークンを基に IMAP へ接続します。
-- IMAP 利用時は設定した認証方式でログインし（パスワード または XOAUTH2）、`mailbox` に設定したフォルダからメッセージが取得されます。
+- 事前に `mailhako-desk login` でトークンを取得してください。
+  - Gmail を利用する場合は `mailhako-desk login --provider gmail` で Google アカウントにサインインし、取得したトークンを基に Gmail API へ接続します。
+  - Outlook を利用する場合は `mailhako-desk login --provider outlook` で Azure AD にサインインし、取得したトークンを基に IMAP へ接続します。
+  - TODO: IMAP 利用時は設定した認証方式でログインし（パスワード または XOAUTH2）、`mailbox` に設定したフォルダからメッセージが取得されます。
 
 どちらのモードでも、メール本文が `storage.baseDir` 配下に、メタデータが SQLite データベースに保存されます。
 
@@ -201,7 +219,7 @@ go run ./cmd/mailhako-desk pull --ago 7d
 
 ## 7. 後片付け
 
-- 認証情報をリセットしたい場合は、`mailhako-desk logout`（Gmail）または `mailhako-desk logout --provider outlook` を実行し、必要に応じて `credentialsPath` のファイルを削除して再度 `pull` コマンドを実行してください。
+- 認証情報をリセットしたい場合は、`mailhako-desk logout --provider gmail`（Gmail）または `mailhako-desk logout --provider outlook` を実行し、必要に応じて `credentialsPath` のファイルを削除してください。
 - 保存済みデータを全て消去する際は、`database.path` の SQLite ファイルと `storage.baseDir` 配下のディレクトリを削除します。
 
 ---
@@ -233,3 +251,17 @@ go run ./cmd/mailhako-desk pull --ago 7d
 - 接続先
 - IMAP: imap.gmail.com, ポート 993, SSL/TLS 必須
 - SMTP(送信が必要なら): smtp.gmail.com, 587(STARTTLS) または 465(SSL)
+
+
+### Outlook IMAP 設定
+- Outlook (Office 365) の場合、IMAP は https://outlook.office365.com/ でホストされている。
+- ポートは 993、SSL/TLS を使用。
+- 認証には OAuth2 を利用する。Azure AD でアプリ登録し、IMAP.AccessAsUser.All スコープを付与。
+- ユーザー名はメールアドレス、パスワードは不要（アクセストークンで認証）。
+- 接続先情報
+  - IMAP サーバー: outlook.office365.com
+  - ポート: 993
+  - セキュリティ: SSL/TLS
+  - 認証方式: OAuth2 (IMAP.AccessAsUser.All スコープ)
+  - アクセストークンの取得には、Azure AD の OAuth 2.0 フローを使用します。
+  - リフレッシュトークンを利用してアクセストークンを更新します。 
