@@ -21,9 +21,9 @@ Gmail API や IMAP（Gmail / Outlook / その他）での XOAUTH2 認証を利�
 - **Outlook**:
   - 既定の保存場所は `~/.config/mailhako-desk/outlook_credentials.json`（`outlook.credentialsPath` で上書き可能）。
   - 保存内容は取得したアクセストークン／リフレッシュトークンと、Microsoft Entra ID のアプリ登録情報。
-- **セキュリティ**: どちらのファイルも `0600` 权限で保護し、第三者による閲覧を防ぎます。`CredentialManager` がファイルの読み書きを一元的に行います。
+- **セキュリティ**: どちらのファイルも `0600` 権限で保護し、第三者による閲覧を防ぎます。`CredentialManager` がファイルの読み書きを一元的に行います。
 
-## 4. 認証シーケンス（初回 / Gmail）
+## 4. 認証シーケンス（login / Gmail）
 
 ```mermaid
 sequenceDiagram
@@ -68,7 +68,7 @@ sequenceDiagram
   - 受け取った認証コード画面に表示されるます。認証コードは自動でcredential managerに渡されます。 `credentials.json`にも保存されます
   - 保存後はサーバーを停止します。
 
-### Outlook の初回認証フロー
+### Outlook の認証フロー
 
 - `mailhako-desk login --provider outlook` を実行すると、上記と同様のフローでブラウザが起動し、Microsoft Entra ID の承認ページに遷移します。
 - ローカルサーバのリダイレクト URI は `outlook.redirectUri`（デフォルト: `http://127.0.0.1:8889/`）を利用します。

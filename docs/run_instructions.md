@@ -4,7 +4,7 @@
 
 ## 1. 前提条件
 
-- **Go**: バージョン 1.20 以降がインストールされていること。
+- **Go**: バージョン 1.24 以降がインストールされていること。
 - **クライアントの種類**: デスクトップアプリ
 - **リダイレクトURI**: `http://127.0.0.1:<任意のポート>/` が利用可能であること。
 - **OS**: Linux, macOS, Windows
@@ -103,9 +103,11 @@ storage:
 
 > Outlook セクションを `enabled: true` にすると `pull`/`view` 時に Outlook IMAP コネクタが利用されます。初回ログインは `mailhako-desk login --provider outlook` を実行してください。
 
-### 3.3 IMAP を利用する場合 // TODO
+### 3.3 IMAP を利用する場合
 
-Gmail 設定を空にし、代わりに IMAP セクションを設定します。
+// TODO 実装と動作確認 
+
+IMAP セクションを設定します。
 
 ```yaml
 log:
@@ -134,7 +136,9 @@ storage:
 - パスワードは平文で保存されるため、環境変数やパスワードマネージャー等での管理を推奨します。アプリパスワードや専用ユーザーを用意すると安全に運用できます。
 - Gmail など XOAUTH2 が必須のサーバーでは `oauth2` ブロックを設定してください。`password` は不要です。
 
-### 3.4 Gmail IMAP (XOAUTH2) の設定例 // TODO
+### 3.4 Gmail IMAP (XOAUTH2) の設定例
+
+// TODO 実装と動作確認
 
 Gmail の IMAP で XOAUTH2 を利用する場合は、以下のように OAuth クライアントとリフレッシュトークンを設定します。`pull` 実行時にアクセストークンが自動取得され、IMAP の `AUTHENTICATE XOAUTH2` で認証されます。
 
