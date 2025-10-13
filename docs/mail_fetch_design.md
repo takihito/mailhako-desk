@@ -5,14 +5,14 @@
 ## 1. 概要
 
 メール取得処理は、`pull` コマンドによって起動されます。
-設定ファイルに基づき、指定されたメールサーバー（IMAP, POP3, Gmail API）に接続し、メールを取得してローカルに保存します。
+設定ファイルに基づき、指定されたメールサーバー（汎用 IMAP、Outlook IMAP、Gmail API）に接続し、メールを取得してローカルに保存します。
 
 ## 2. コンポーネント
 
 メール取得処理は、以下の主要コンポーネントで構成されます。
 
 - **Fetcher**: 取得処理全体を管理するコントローラー。
-- **Connector**: 各プロトコル（IMAP, POP3, Gmail API）の接続と認証を管理する。
+- **Connector**: 各プロバイダ（汎用 IMAP、Outlook IMAP、Gmail API）の接続と認証を管理する。
 - **Processor**: 取得したメールを解析し、DBとファイルシステムに保存する。
 - **CredentialManager**: 認証情報（トークンなど）を安全に管理する。
 
@@ -32,9 +32,11 @@ sequenceDiagram
 
     User->>CLI: `mailhako-desk pull --ago 30d`
     CLI->>Fetcher: start(ago="30d")
-    Fetcher->>CredentialManager: getCredentials()
-    CredentialManager-->>Fetcher: credentials
-    Fetcher->>Connector: connect(credentials)
+    opt OAuth provider (Gmail / Outlook)
+        Fetcher->>CredentialManager: getCredentials()
+        CredentialManager-->>Fetcher: credentials
+    end
+    Fetcher->>Connector: connect(credentials/設定)
     Connector->>MailServer: 接続・認証
     MailServer-->>Connector: 接続成功
     Connector-->>Fetcher: connection
@@ -64,12 +66,11 @@ sequenceDiagram
 
 ## 4. プロトコル別実装
 
-`Connector` は、設定に応じて内部で利用するクライアントを切り替えます。`config.yaml` 内で
+`Connector` は、設定に応じて内部で利用するクライアントを切り替えます。`config.yaml` 内で以下の優先順位を採用します。
 
-- `gmail.clientId` などの Gmail 設定が有効な場合は Gmail API コネクタ
-- `imap.server` が指定されている場合は IMAP コネクタ
-
-の順に選択されます。
+1. `imap.server` が指定されている場合は汎用 IMAP コネクタ（ユーザー名＋パスワード、または IMAP OAuth2 設定）
+2. `outlook.enabled: true` の場合は Outlook 専用 IMAP コネクタ（Microsoft 365 / Exchange Online）
+3. 上記に該当しない場合は Gmail API コネクタ
 
 ### 4.1. IMAP
 
@@ -81,7 +82,14 @@ sequenceDiagram
 - `FETCH` コマンド（`RFC822`）でメール全体を取得し、Message-ID と本文を抽出します。
 - 指定されたメールボックス（既定は `INBOX`）単位で取得を行います。
 
-### 4.2. Gmail API
+### 4.2. Outlook IMAP (Microsoft 365)
+
+- `internal/fetch/outlook` コネクタを使用し、`outlook.office365.com:993` へ TLS 接続します。
+- 認証は `CredentialManager` から取得したアクセストークンで `AUTHENTICATE XOAUTH2` を実行します。通信直前にリフレッシュ処理を行い、有効なアクセストークンを確保します。
+- 既定のメールボックスは `INBOX` です。取得したメッセージの UID をキャッシュし、Message-ID から再取得する際にも活用します。
+- 設定値（アカウント名やリダイレクト URI、スコープなど）は `outlook` セクションから読み込みます。
+
+### 4.3. Gmail API
 
 - `google.golang.org/api/gmail/v1` ライブラリを使用します。
 - 認証は `OAuth 2.0` を使用します (`CredentialManager` と連携)。
@@ -107,18 +115,8 @@ sequenceDiagram
 
 ### 6.2. 並列度
 
-- **デフォルト**: 並列実行数は `1` です。処理はシングルスレッドで順次実行されます。
-- **並列実行**: 複数のメールアカウントを設定している場合、設定ファイルで並列数を `2` 以上に指定することで、アカウントごとに並列でメール取得処理を実行できます。
-  - `config.yaml` で `concurrency: 4` のように指定します。
-- **制限**: サーバーへの過剰な負荷を避けるため、単一アカウント内での複数接続による並列取得は行いません。並列処理は、あくまで異なるアカウント間での処理を同時に進めるために使用します。
+現行実装は単一スレッドで動作し、並列取得やアカウントごとの同時処理は行っていません。（将来的な改善候補）
 
 ### 6.3. 再実行ポリシー
 
-- **目的**: ネットワークの一時的な切断や、メールサーバーの一時的なエラーからの自動復旧を目指します。
-- **アルゴリズム**: 指数バックオフ（Exponential Backoff with Jitter）を用いたリトライ処理を実装します。
-- **対象**: メールサーバーへの接続、メールIDリストの取得、メール本文の取得など、外部リソースへのアクセス全般を対象とします。
-- **設定**: 以下のパラメータを設定ファイル (`config.yaml`) で変更可能とします。
-  - `retry.max_attempts`: 最大リトライ回数（デフォルト: `5`）
-  - `retry.initial_delay_ms`: 初回リトライの待機時間（ミリ秒、デフォルト: `1000`）
-  - `retry.max_delay_ms`: 最大待機時間（ミリ秒、デフォルト: `60000`）
-  - `retry.multiplier`: 待機時間の乗数（デフォルト: `2.0`）
+現行実装では自動リトライを行っていません。失敗時はエラーを報告し、ユーザーが再度 `pull` を実行する運用を想定しています。

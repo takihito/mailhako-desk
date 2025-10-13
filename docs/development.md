@@ -3,9 +3,9 @@
 本プロジェクトは、メールサーバーに接続しメールを取得アーカイブするためのシステムです。
 接続方法は以下の手段をサポートしています。
 
-- Gmail API
-- IMAP（単一メールボックス取得）
-- POP3（将来対応予定）
+- Gmail API（Google アカウントの OAuth 2.0 認証を利用）
+- Outlook (Microsoft 365) IMAP（OAuth 2.0 / XOAUTH2 認証）
+- 汎用 IMAP（ユーザー名 + パスワード、または XOAUTH2）
 
 IMAP では、ユーザー名＋パスワードに加えて Gmail などが要求する `XOAUTH2` での認証にも対応しています。
 
@@ -14,21 +14,29 @@ IMAP では、ユーザー名＋パスワードに加えて Gmail などが要�
 
 ## 認証
 
-Google Cloud で「OAuth 同意画面」→「デスクトップアプリ」クライアント作成。
-リダイレクト: http://127.0.0.1:<any free port>/ を使用。
+### Gmail OAuth 2.0
 
-- スコープ:
-  - IMAP/SMTP 用: https://mail.google.com/
-  - Gmail API 用: https://www.googleapis.com/auth/gmail.readonly など
-  - 初回はブラウザで同意→access_token と refresh_token をローカル安全保管。
-  - IMAP/SMTP では SASL XOAUTH2 で送る:
-  - user=<email>\x01auth=Bearer <access_token>\x01\x01
-- プロトコル設定
-  - IMAP: imap.gmail.com:993（TLS）
-  - SMTP: smtp.gmail.com:465（TLS）または 587（STARTTLS）
-  - POP3 は単端末運用以外は非推奨。
+- Google Cloud で「OAuth 同意画面」→「デスクトップアプリ」クライアントを作成。
+- リダイレクト URI 例: `http://127.0.0.1:8888/`
+- スコープ例:
+  - Gmail API: `https://www.googleapis.com/auth/gmail.readonly`
+  - IMAP/SMTP: `https://mail.google.com/`
+- 初回ログインでブラウザ承認を実施し、取得したアクセストークンとリフレッシュトークンを `credentials.json` に保存。
+- IMAP/SMTP では SASL XOAUTH2 で以下の形式を送信: `user=<email>\x01auth=Bearer <access_token>\x01\x01`
+- プロトコル設定例:
+  - IMAP: `imap.gmail.com:993`（TLS）
+  - SMTP: `smtp.gmail.com:465`（TLS）または 587（STARTTLS）
 
-https://support.google.com/workspacemigrate/answer/9222992?hl=ja
+### Outlook OAuth 2.0 (Microsoft Entra ID)
+
+- Azure Portal でアプリ登録を行い、クライアント ID / シークレット / テナント ID を取得。
+- リダイレクト URI 例: `http://127.0.0.1:8889/`
+- スコープ例:
+  - `openid`
+  - `offline_access`
+  - `https://outlook.office.com/IMAP.AccessAsUser.All`
+- `mailhako-desk login --provider outlook` でブラウザフローを起動し、取得したトークンを `outlook_credentials.json` に保存。
+- IMAP 接続先: `outlook.office365.com:993`（TLS）
 
 
 ## メールデータの保存
@@ -41,6 +49,10 @@ https://support.google.com/workspacemigrate/answer/9222992?hl=ja
 
 以下のようなコマンドラインインターフェースを提供。
 
+- 認証
+  - Gmail: `mailhako-desk login --provider gmail`
+  - Outlook: `mailhako-desk login --provider outlook`
+  - 認証情報削除: `mailhako-desk logout --provider <gmail|outlook>`
 - メールの取得: `mailhako-desk pull --ago <duration>` (例: `--ago 30d` は過去30日分)
 - メールの参照: `mailhako-desk view --message-id <message-id>`
 - メールの参照: `mailhako-desk view --ago <duration>` 
@@ -51,8 +63,7 @@ https://support.google.com/workspacemigrate/answer/9222992?hl=ja
 
 ## MCPサーバ機能
 
-- MCP機能は、JSON-RPC (JSON Remote Procedure Call) プロトコルを使用してMCPサーバーと通信します。
-- このプロトコルでは、コマンドの入力と出力はすべてJSON形式である必要があります。
+現行バージョンには MCP サーバー機能は含まれていません。（将来追加する場合は JSON-RPC ベースの設計を検討）
 
 ## 設定ファイル仕様
 - 既定設定ファイル: `~/.config/mailhako-desk/config.yaml`
@@ -70,6 +81,15 @@ gmail:
   scopes:
     - https://mail.google.com/
     - https://www.googleapis.com/auth/gmail.readonly
+# Outlook OAuth2 settings
+outlook:
+  enabled: true
+  clientId: <client_id>
+  clientSecret: <client_secret>
+  tenantId: <tenant_id>
+  redirectUri: http://127.0.0.1:8889/
+  credentialsPath: ~/.config/mailhako-desk/outlook_credentials.json
+  account: work
 # IMAP settings
 imap:
   server: imap.example.com
@@ -95,7 +115,7 @@ imap:
 - ビルド/テスト/Lint: Makefile経由
 - CI: GitHub Actions
 - 対応OS: macOS, Linux Windows
-- 外部通信: Gmail (IMAP, Gmail API) // TODO: Other mail servers
+- 外部通信: Gmail (IMAP, Gmail API), Outlook IMAP
 
 ### Makefile
 
@@ -124,5 +144,3 @@ lint:
 clean:
     rm -f $(BUILD_DIR)/$(APP_NAME)
 ```
-
-
