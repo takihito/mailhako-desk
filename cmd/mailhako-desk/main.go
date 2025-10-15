@@ -513,12 +513,11 @@ func printVersion() {
 
 func renderEmailsTable(emails []database.Email) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tMessage-ID\tFrom\tTo\tDate\tSubject")
-	fmt.Fprintln(w, "--\t----------\t----\t--\t----\t-------")
+	fmt.Fprintln(w, "ID\tFrom\tTo\tDate\tSubject")
+	fmt.Fprintln(w, "--\t----\t--\t----\t-------")
 	for _, email := range emails {
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n",
 			email.ID,
-			email.MessageID,
 			email.FromAddress,
 			email.ToAddresses,
 			email.ReceivedAt.Format("2006-01-02 15:04"),
@@ -530,29 +529,29 @@ func renderEmailsTable(emails []database.Email) error {
 
 func renderEmailsJSON(emails []database.Email) error {
 	type summary struct {
-		ID        int64  `json:"id"`
-		MessageID string `json:"messageId"`
-		From      string `json:"from"`
-		To        string `json:"to"`
-		CC        string `json:"cc,omitempty"`
-		BCC       string `json:"bcc,omitempty"`
-		Date      string `json:"date"`
-		Subject   string `json:"subject"`
-		BodyFile  string `json:"bodyFilePath"`
+		ID       int64  `json:"id"`
+		From     string `json:"from"`
+		To       string `json:"to"`
+		CC       string `json:"cc,omitempty"`
+		BCC      string `json:"bcc,omitempty"`
+		Date     string `json:"date"`
+		Subject  string `json:"subject"`
+		BodyFile string `json:"bodyFilePath"`
+		Provider string `json:"provider,omitempty"`
 	}
 
 	items := make([]summary, 0, len(emails))
 	for _, email := range emails {
 		items = append(items, summary{
-			ID:        email.ID,
-			MessageID: email.MessageID,
-			From:      email.FromAddress,
-			To:        email.ToAddresses,
-			CC:        email.CCAddresses,
-			BCC:       email.BCCAddresses,
-			Date:      email.ReceivedAt.Format(time.RFC3339),
-			Subject:   email.Subject,
-			BodyFile:  email.BodyFilePath,
+			ID:       email.ID,
+			From:     email.FromAddress,
+			To:       email.ToAddresses,
+			CC:       email.CCAddresses,
+			BCC:      email.BCCAddresses,
+			Date:     email.ReceivedAt.Format(time.RFC3339),
+			Subject:  email.Subject,
+			BodyFile: email.BodyFilePath,
+			Provider: email.Provider,
 		})
 	}
 
@@ -567,6 +566,9 @@ func renderEmailsJSON(emails []database.Email) error {
 func printEmailDetail(email database.Email, body []byte) {
 	fmt.Printf("ID: %d\n", email.ID)
 	fmt.Printf("Message-ID: %s\n", email.MessageID)
+	if strings.TrimSpace(email.Provider) != "" {
+		fmt.Printf("Provider: %s\n", email.Provider)
+	}
 	fmt.Printf("From: %s\n", email.FromAddress)
 	fmt.Printf("To: %s\n", email.ToAddresses)
 	if email.CCAddresses != "" {
@@ -716,7 +718,7 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 			method = "xoauth2"
 		}
 		e.logger.Info("using imap connector", "server", e.cfg.IMAP.Server, "method", method)
-		return fetch.NewFetcher(connector, processor), "imap", nil, nil
+		return fetch.NewFetcher(connector, processor, "imap"), "imap", nil, nil
 	}
 
 	if e.cfg.Outlook.Enabled {
@@ -745,7 +747,7 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		}
 
 		e.logger.Info("using outlook connector", "account", e.cfg.Outlook.Account)
-		return fetch.NewFetcher(connector, processor), "outlook", nil, nil
+		return fetch.NewFetcher(connector, processor, "outlook"), "outlook", nil, nil
 	}
 
 	if strings.TrimSpace(e.cfg.Gmail.ClientID) == "" {
@@ -787,7 +789,7 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 
 	connector := gmailconnector.NewConnector(gmailconnector.NewAPIClient(service, "me"))
 	e.logger.Info("gmail oauth authentication succeeded")
-	return fetch.NewFetcher(connector, processor), "gmail", nil, nil
+	return fetch.NewFetcher(connector, processor, "gmail"), "gmail", nil, nil
 }
 
 type commandError struct {

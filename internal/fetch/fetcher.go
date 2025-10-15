@@ -14,6 +14,7 @@ import (
 type Fetcher struct {
 	connector Connector
 	processor *Processor
+	provider  string
 }
 
 // Result summarises the outcome of a fetch operation.
@@ -24,8 +25,8 @@ type Result struct {
 }
 
 // NewFetcher constructs a Fetcher instance.
-func NewFetcher(connector Connector, processor *Processor) *Fetcher {
-	return &Fetcher{connector: connector, processor: processor}
+func NewFetcher(connector Connector, processor *Processor, provider string) *Fetcher {
+	return &Fetcher{connector: connector, processor: processor, provider: provider}
 }
 
 // FetchSince retrieves messages updated since the specified time for the given
@@ -62,7 +63,7 @@ func (f *Fetcher) FetchSince(ctx context.Context, account string, since time.Tim
 			message.ID = id
 		}
 
-		_, err = f.processor.Process(ctx, account, *message)
+		_, err = f.processor.Process(ctx, f.provider, account, *message)
 		if err != nil {
 			if errors.Is(err, ErrAlreadyExists) {
 				res.SkippedExisting++

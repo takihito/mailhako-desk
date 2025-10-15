@@ -12,6 +12,7 @@
 | カラム名         | データ型     | 制約                  | 説明                                         |
 | ---------------- | ------------ | --------------------- | -------------------------------------------- |
 | `id`             | `INTEGER`    | `PRIMARY KEY AUTOINCREMENT` | レコードの一意なID                               |
+| `provider`       | `TEXT`       |                       | Provider                                |
 | `message_id`     | `TEXT`       | `NOT NULL UNIQUE`     | メールの `Message-ID` ヘッダー値                 |
 | `from_address`   | `TEXT`       | `NOT NULL`            | 送信者のメールアドレス                       |
 | `to_addresses`   | `TEXT`       |                       | 受信者（カンマ区切り）                       |
@@ -27,6 +28,7 @@
 ```sql
 CREATE TABLE IF NOT EXISTS emails (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT,
     message_id TEXT NOT NULL UNIQUE,
     from_address TEXT NOT NULL,
     to_addresses TEXT,

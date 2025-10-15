@@ -13,7 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const targetSchemaVersion = 1
+const targetSchemaVersion = 2
 
 // ErrNotFound indicates that the requested email record does not exist.
 var ErrNotFound = errors.New("email not found")
@@ -26,6 +26,7 @@ type Repository struct {
 // Email represents a row in the emails table.
 type Email struct {
 	ID           int64
+	Provider     string
 	MessageID    string
 	FromAddress  string
 	ToAddresses  string
@@ -87,6 +88,7 @@ func (r *Repository) CreateEmail(ctx context.Context, email Email) (int64, error
 
 	res, err := r.db.ExecContext(ctx, `
         INSERT INTO emails (
+            provider,
             message_id,
             from_address,
             to_addresses,
@@ -95,8 +97,9 @@ func (r *Repository) CreateEmail(ctx context.Context, email Email) (int64, error
             subject,
             received_at,
             body_file_path
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
+		email.Provider,
 		email.MessageID,
 		email.FromAddress,
 		email.ToAddresses,
@@ -121,10 +124,15 @@ func (r *Repository) CreateEmail(ctx context.Context, email Email) (int64, error
 // GetEmailByMessageID retrieves an email by its Message-ID value.
 func (r *Repository) GetEmailByMessageID(ctx context.Context, messageID string) (Email, error) {
 	var email Email
-	var receivedAt, createdAt string
+	var (
+		receivedAt string
+		createdAt  string
+		provider   sql.NullString
+	)
 	err := r.db.QueryRowContext(ctx, `
         SELECT
             id,
+            provider,
             message_id,
             from_address,
             to_addresses,
@@ -138,6 +146,7 @@ func (r *Repository) GetEmailByMessageID(ctx context.Context, messageID string) 
         WHERE message_id = ?
     `, messageID).Scan(
 		&email.ID,
+		&provider,
 		&email.MessageID,
 		&email.FromAddress,
 		&email.ToAddresses,
@@ -164,16 +173,23 @@ func (r *Repository) GetEmailByMessageID(ctx context.Context, messageID string) 
 		return Email{}, fmt.Errorf("parse created_at: %w", err)
 	}
 
+	email.Provider = provider.String
+
 	return email, nil
 }
 
 // GetEmailByID retrieves an email by its primary key.
 func (r *Repository) GetEmailByID(ctx context.Context, id int64) (Email, error) {
 	var email Email
-	var receivedAt, createdAt string
+	var (
+		receivedAt string
+		createdAt  string
+		provider   sql.NullString
+	)
 	err := r.db.QueryRowContext(ctx, `
 		SELECT
 			id,
+			provider,
 			message_id,
 			from_address,
 			to_addresses,
@@ -187,6 +203,7 @@ func (r *Repository) GetEmailByID(ctx context.Context, id int64) (Email, error) 
 		WHERE id = ?
 	`, id).Scan(
 		&email.ID,
+		&provider,
 		&email.MessageID,
 		&email.FromAddress,
 		&email.ToAddresses,
@@ -213,6 +230,8 @@ func (r *Repository) GetEmailByID(ctx context.Context, id int64) (Email, error) 
 		return Email{}, fmt.Errorf("parse created_at: %w", err)
 	}
 
+	email.Provider = provider.String
+
 	return email, nil
 }
 
@@ -224,6 +243,7 @@ func (r *Repository) UpdateEmail(ctx context.Context, email Email) error {
 
 	res, err := r.db.ExecContext(ctx, `
         UPDATE emails SET
+            provider = ?,
             from_address = ?,
             to_addresses = ?,
             cc_addresses = ?,
@@ -233,6 +253,7 @@ func (r *Repository) UpdateEmail(ctx context.Context, email Email) error {
             body_file_path = ?
         WHERE message_id = ?
     `,
+		email.Provider,
 		email.FromAddress,
 		email.ToAddresses,
 		email.CCAddresses,
@@ -283,6 +304,7 @@ func (r *Repository) ListEmailsSince(ctx context.Context, since time.Time, subje
 	query := `
 		SELECT
 			id,
+			provider,
 			message_id,
 			from_address,
 			to_addresses,
@@ -316,9 +338,11 @@ func (r *Repository) ListEmailsSince(ctx context.Context, since time.Time, subje
 			email      Email
 			receivedAt string
 			createdAt  string
+			provider   sql.NullString
 		)
 		if err := rows.Scan(
 			&email.ID,
+			&provider,
 			&email.MessageID,
 			&email.FromAddress,
 			&email.ToAddresses,
@@ -341,6 +365,7 @@ func (r *Repository) ListEmailsSince(ctx context.Context, since time.Time, subje
 		}
 		email.ReceivedAt = received
 		email.CreatedAt = created
+		email.Provider = provider.String
 		emails = append(emails, email)
 	}
 

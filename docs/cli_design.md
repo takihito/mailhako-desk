@@ -88,10 +88,11 @@ mailhako-desk view [OPTIONS]
 
 以下の形式でメール一覧を表示します。
 
-```ID | Message-ID | From | To | Date | Subject 
----|------------|------|----|------|--------
-1  | <msgid1>   | a@b.c | x@y.z | 2025-10-01 10:00 | Meeting Reminder
-2  | <msgid2>   | c@d.e | y@z.a | 2025-10-01 09:30 | Project Update
+```
+ID | From | To | Date | Subject 
+---|------|------|----|------|--------
+1  | a@b.c | x@y.z | 2025-10-01 10:00 | Meeting Reminder
+2  | c@d.e | y@z.a | 2025-10-01 09:30 | Project Update
 ```
 
 `--id` または `--message-id` オプションが指定された場合、該当メールの詳細情報と本文を表示します。

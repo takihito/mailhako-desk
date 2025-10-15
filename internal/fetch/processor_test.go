@@ -45,7 +45,7 @@ func TestProcessorProcessStoresEmail(t *testing.T) {
 
 	msg := Message{ID: "<123@example.com>", Raw: []byte(raw)}
 
-	email, err := processor.Process(ctx, "work", msg)
+	email, err := processor.Process(ctx, "gmail", "work", msg)
 	if err != nil {
 		t.Fatalf("Process returned error: %v", err)
 	}
@@ -61,6 +61,9 @@ func TestProcessorProcessStoresEmail(t *testing.T) {
 	}
 	if !strings.Contains(email.ToAddresses, "bob@example.com") || !strings.Contains(email.ToAddresses, "carol@example.com") {
 		t.Fatalf("unexpected ToAddresses: %s", email.ToAddresses)
+	}
+	if email.Provider != "gmail" {
+		t.Fatalf("unexpected Provider: %s", email.Provider)
 	}
 
 	if _, err := os.Stat(email.BodyFilePath); err != nil {
@@ -84,8 +87,11 @@ func TestProcessorProcessStoresEmail(t *testing.T) {
 	if !stored.ReceivedAt.Equal(time.Date(2025, 1, 6, 20, 0, 0, 0, time.UTC)) {
 		t.Fatalf("unexpected ReceivedAt: %v", stored.ReceivedAt)
 	}
+	if stored.Provider != "gmail" {
+		t.Fatalf("unexpected stored Provider: %s", stored.Provider)
+	}
 
-	if _, err := processor.Process(ctx, "work", msg); err == nil || !errors.Is(err, ErrAlreadyExists) {
+	if _, err := processor.Process(ctx, "gmail", "work", msg); err == nil || !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("expected ErrAlreadyExists, got %v", err)
 	}
 }
@@ -111,7 +117,7 @@ func TestProcessorProcessMissingMessageID(t *testing.T) {
 
 	msg := Message{ID: "", Raw: []byte("From: test@example.com\r\n\r\nbody")}
 
-	if _, err := processor.Process(ctx, "work", msg); err == nil {
+	if _, err := processor.Process(ctx, "gmail", "work", msg); err == nil {
 		t.Fatal("expected error for missing message id")
 	}
 }
