@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,4 +204,179 @@ func TestEnsureCredentialsPresentError(t *testing.T) {
 	if cmdErr.code != "AUTHENTICATION_ERROR" {
 		t.Fatalf("unexpected error code: %s", cmdErr.code)
 	}
+}
+
+func TestPullCmdProviderHints(t *testing.T) {
+	t.Helper()
+	env := testEnvironment(t)
+
+	t.Run("default auto", func(t *testing.T) {
+		cmd := PullCmd{Ago: "1d"}
+		providers, err := cmd.providerHints(env)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(providers) != 1 || providers[0] != "" {
+			t.Fatalf("unexpected providers: %v", providers)
+		}
+	})
+
+	t.Run("explicit gmail", func(t *testing.T) {
+		cmd := PullCmd{Ago: "1d", Provider: "gmail"}
+		providers, err := cmd.providerHints(env)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(providers) != 1 || providers[0] != "gmail" {
+			t.Fatalf("unexpected providers: %v", providers)
+		}
+	})
+
+	t.Run("invalid provider", func(t *testing.T) {
+		cmd := PullCmd{Ago: "1d", Provider: "unknown"}
+		_, err := cmd.providerHints(env)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		var cmdErr *commandError
+		if !errors.As(err, &cmdErr) {
+			t.Fatalf("expected commandError, got %T", err)
+		}
+		if cmdErr.code != "INVALID_ARGUMENT" {
+			t.Fatalf("unexpected error code: %s", cmdErr.code)
+		}
+	})
+
+	t.Run("all conflicts with provider", func(t *testing.T) {
+		cmd := PullCmd{Ago: "1d", Provider: "gmail", All: true}
+		_, err := cmd.providerHints(env)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		var cmdErr *commandError
+		if !errors.As(err, &cmdErr) {
+			t.Fatalf("expected commandError, got %T", err)
+		}
+		if cmdErr.code != "INVALID_ARGUMENT" {
+			t.Fatalf("unexpected error code: %s", cmdErr.code)
+		}
+	})
+
+	t.Run("all requires outlook", func(t *testing.T) {
+		noOutlook := testEnvironment(t)
+		noOutlook.cfg.Outlook.Enabled = false
+		cmd := PullCmd{Ago: "1d", All: true}
+		_, err := cmd.providerHints(noOutlook)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		var cmdErr *commandError
+		if !errors.As(err, &cmdErr) {
+			t.Fatalf("expected commandError, got %T", err)
+		}
+		if cmdErr.code != "CONFIG_ERROR" {
+			t.Fatalf("unexpected error code: %s", cmdErr.code)
+		}
+	})
+}
+
+func testEnvironment(t *testing.T) environment {
+	t.Helper()
+	baseDir := t.TempDir()
+	return environment{
+		cfg: config.Config{
+			Database: config.DatabaseConfig{Path: ":memory:"},
+			Storage:  config.StorageConfig{BaseDir: baseDir},
+			Gmail: config.GmailConfig{
+				ClientID:        "gid",
+				ClientSecret:    "gsecret",
+				RedirectURI:     "http://127.0.0.1:8888/",
+				Scopes:          []string{"scope"},
+				CredentialsPath: filepath.Join(baseDir, "gmail_credentials.json"),
+				Account:         "gmail",
+			},
+			Outlook: config.OutlookConfig{
+				Enabled:         true,
+				ClientID:        "oid",
+				ClientSecret:    "osecret",
+				TenantID:        "tenant",
+				RedirectURI:     "http://127.0.0.1:8889/",
+				Scopes:          []string{"scope"},
+				CredentialsPath: filepath.Join(baseDir, "outlook_credentials.json"),
+				Account:         "outlook",
+			},
+		},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+func TestRenderEmailsJSONIncludesMessageID(t *testing.T) {
+	t.Helper()
+	email := database.Email{
+		ID:           1,
+		MessageID:    "msg-1",
+		FromAddress:  "from@example.com",
+		ToAddresses:  "to@example.com",
+		Subject:      "subject",
+		ReceivedAt:   time.Now().UTC(),
+		BodyFilePath: "/tmp/msg1",
+		Provider:     "gmail",
+	}
+	output := captureOutput(t, func() {
+		if err := renderEmailsJSON([]database.Email{email}); err != nil {
+			t.Fatalf("renderEmailsJSON error: %v", err)
+		}
+	})
+	if !strings.Contains(output, `"messageId": "msg-1"`) {
+		t.Fatalf("messageId missing in output: %s", output)
+	}
+	if !strings.Contains(output, `"provider": "gmail"`) {
+		t.Fatalf("provider missing in output: %s", output)
+	}
+}
+
+func TestRenderEmailsTableIncludesProviderAndMessageID(t *testing.T) {
+	t.Helper()
+	email := database.Email{
+		ID:           2,
+		MessageID:    "msg-2",
+		FromAddress:  "from@example.com",
+		ToAddresses:  "to@example.com",
+		Subject:      "subject",
+		ReceivedAt:   time.Now().UTC(),
+		BodyFilePath: "/tmp/msg2",
+		Provider:     "outlook",
+	}
+	output := captureOutput(t, func() {
+		if err := renderEmailsTable([]database.Email{email}); err != nil {
+			t.Fatalf("renderEmailsTable error: %v", err)
+		}
+	})
+	if !strings.Contains(output, "Message-ID") {
+		t.Fatalf("table header missing Message-ID: %s", output)
+	}
+	if !strings.Contains(output, "outlook") {
+		t.Fatalf("table missing provider value: %s", output)
+	}
+	if !strings.Contains(output, "msg-2") {
+		t.Fatalf("table missing message id value: %s", output)
+	}
+}
+
+func captureOutput(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create pipe: %v", err)
+	}
+	os.Stdout = w
+	fn()
+	w.Close()
+	os.Stdout = old
+	data, readErr := io.ReadAll(r)
+	if readErr != nil {
+		t.Fatalf("failed to read pipe: %v", readErr)
+	}
+	return string(data)
 }

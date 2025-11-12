@@ -193,14 +193,22 @@ go run ./cmd/mailhako-desk login --provider gmail
 go run ./cmd/mailhako-desk login --provider outlook
 # IMAP を利用する場合 // TODO
 
-# 過去7日分のメールを取得
+# 過去7日分のメールを取得（自動的に利用可能なプロバイダを選択）
 go run ./cmd/mailhako-desk pull --ago 7d
+
+# Gmail のみを取得対象にする場合
+go run ./cmd/mailhako-desk pull --ago 7d --provider gmail
+
+# Gmail と Outlook の両方を一度に取得する場合
+go run ./cmd/mailhako-desk pull --ago 7d --all
 ```
 
 - 事前に `mailhako-desk login` でトークンを取得してください。
   - Gmail を利用する場合は `mailhako-desk login --provider gmail` で Google アカウントにサインインし、取得したトークンを基に Gmail API へ接続します。
   - Outlook を利用する場合は `mailhako-desk login --provider outlook` で Azure AD にサインインし、取得したトークンを基に IMAP へ接続します。
   - TODO: IMAP 利用時は設定した認証方式でログインし（パスワード または XOAUTH2）、`mailbox` に設定したフォルダからメッセージが取得されます。
+
+`--provider` オプションは `imap` / `gmail` / `outlook` を明示的に選ぶ場合に利用し、`--all` は Gmail と Outlook を順番に処理します（両方の設定と認証情報が必要です）。
 
 どちらのモードでも、メール本文が `storage.baseDir` 配下に、メタデータが SQLite データベースに保存されます。
 

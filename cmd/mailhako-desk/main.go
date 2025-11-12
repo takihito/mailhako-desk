@@ -75,7 +75,9 @@ type CLI struct {
 }
 
 type PullCmd struct {
-	Ago string `required:"" help:"Duration to look back (e.g. 30d, 12h, 45m)"`
+	Ago      string `required:"" help:"Duration to look back (e.g. 30d, 12h, 45m)"`
+	Provider string `help:"Mail provider to fetch (imap, outlook, gmail); defaults to automatic selection" name:"provider"`
+	All      bool   `help:"Fetch both Gmail and Outlook sequentially" name:"all"`
 }
 
 type ViewCmd struct {
@@ -215,7 +217,50 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 
 	processor := fetch.NewProcessor(repo, store)
 
-	fetcher, provider, cleanup, err := env.createFetcher(ctx, processor)
+	providers, err := p.providerHints(env)
+	if err != nil {
+		return err
+	}
+
+	for _, hint := range providers {
+		if err := p.fetchWithProvider(ctx, env, processor, since, hint); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (p *PullCmd) providerHints(env environment) ([]string, error) {
+	provider := strings.ToLower(strings.TrimSpace(p.Provider))
+	if provider == "auto" {
+		provider = ""
+	}
+
+	if p.All {
+		if provider != "" {
+			return nil, newCommandError("INVALID_ARGUMENT", "--all cannot be combined with --provider", nil)
+		}
+		if !env.gmailConfigured() || !env.cfg.Outlook.Enabled {
+			return nil, newCommandError("CONFIG_ERROR", "--all requires both Gmail and Outlook to be configured", nil)
+		}
+		return []string{"gmail", "outlook"}, nil
+	}
+
+	if provider != "" {
+		switch provider {
+		case "imap", "gmail", "outlook":
+			return []string{provider}, nil
+		default:
+			return nil, newCommandError("INVALID_ARGUMENT", fmt.Sprintf("unknown provider %q", p.Provider), nil)
+		}
+	}
+
+	return []string{""}, nil
+}
+
+func (p *PullCmd) fetchWithProvider(ctx context.Context, env environment, processor *fetch.Processor, since time.Time, providerHint string) error {
+	fetcher, provider, cleanup, err := env.createFetcher(ctx, processor, providerHint)
 	if err != nil {
 		return err
 	}
@@ -223,19 +268,16 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 		defer cleanup()
 	}
 
-	env.logger.Info("pull started", "provider", provider, "since", since.Format(time.RFC3339))
-
-	account := env.cfg.Gmail.Account
-	switch provider {
-	case "imap":
-		account = env.cfg.IMAP.Username
-	case "outlook":
-		account = env.cfg.Outlook.Account
+	account := env.accountForProvider(provider)
+	if strings.TrimSpace(account) == "" {
+		return newCommandError("CONFIG_ERROR", fmt.Sprintf("account for provider %s is not configured", provider), fmt.Errorf("account missing"))
 	}
+
+	env.logger.Info("pull started", "provider", provider, "since", since.Format(time.RFC3339))
 
 	result, err := fetcher.FetchSince(ctx, account, since)
 	if err != nil {
-		if gmailconnector.IsRateLimitError(err) {
+		if provider == "gmail" && gmailconnector.IsRateLimitError(err) {
 			return newCommandError("NETWORK_ERROR", "gmail API rate limit exceeded", err)
 		}
 		return newCommandError("INTERNAL_ERROR", "failed to fetch messages", err)
@@ -248,8 +290,8 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 		"totalIDs", result.TotalIDs,
 	)
 
-	fmt.Printf("Fetched %d new messages (skipped %d existing, examined %d ids).\n",
-		result.Processed, result.SkippedExisting, result.TotalIDs)
+	fmt.Printf("Fetched %d new messages (skipped %d existing, examined %d ids) via %s.\n",
+		result.Processed, result.SkippedExisting, result.TotalIDs, provider)
 
 	return nil
 }
@@ -513,11 +555,13 @@ func printVersion() {
 
 func renderEmailsTable(emails []database.Email) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tFrom\tTo\tDate\tSubject")
-	fmt.Fprintln(w, "--\t----\t--\t----\t-------")
+	fmt.Fprintln(w, "ID\tProvider\tMessage-ID\tFrom\tTo\tDate\tSubject")
+	fmt.Fprintln(w, "--\t--------\t-----------\t----\t--\t----\t-------")
 	for _, email := range emails {
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			email.ID,
+			strings.TrimSpace(email.Provider),
+			email.MessageID,
 			email.FromAddress,
 			email.ToAddresses,
 			email.ReceivedAt.Format("2006-01-02 15:04"),
@@ -530,6 +574,7 @@ func renderEmailsTable(emails []database.Email) error {
 func renderEmailsJSON(emails []database.Email) error {
 	type summary struct {
 		ID       int64  `json:"id"`
+		Message  string `json:"messageId"`
 		From     string `json:"from"`
 		To       string `json:"to"`
 		CC       string `json:"cc,omitempty"`
@@ -544,6 +589,7 @@ func renderEmailsJSON(emails []database.Email) error {
 	for _, email := range emails {
 		items = append(items, summary{
 			ID:       email.ID,
+			Message:  email.MessageID,
 			From:     email.FromAddress,
 			To:       email.ToAddresses,
 			CC:       email.CCAddresses,
@@ -694,6 +740,22 @@ func (e environment) ensureCredentialsPresent() error {
 	return nil
 }
 
+func (e environment) gmailConfigured() bool {
+	cfg := e.cfg.Gmail
+	return strings.TrimSpace(cfg.ClientID) != "" && strings.TrimSpace(cfg.ClientSecret) != "" && strings.TrimSpace(cfg.RedirectURI) != ""
+}
+
+func (e environment) accountForProvider(provider string) string {
+	switch provider {
+	case "imap":
+		return e.cfg.IMAP.Username
+	case "outlook":
+		return e.cfg.Outlook.Account
+	default:
+		return e.cfg.Gmail.Account
+	}
+}
+
 func (e environment) openRepository(ctx context.Context) (*database.Repository, error) {
 	path, err := pathutil.ExpandUser(e.cfg.Database.Path)
 	if err != nil {
@@ -710,46 +772,78 @@ func (e environment) newStore() (*storage.FileStore, error) {
 	return storage.New(base)
 }
 
-func (e environment) createFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
-	if e.cfg.IMAP.Enabled() {
-		connector := imapconnector.NewConnector(e.cfg.IMAP)
-		method := "login"
-		if e.cfg.IMAP.OAuth2.Enabled() {
-			method = "xoauth2"
-		}
-		e.logger.Info("using imap connector", "server", e.cfg.IMAP.Server, "method", method)
-		return fetch.NewFetcher(connector, processor, "imap"), "imap", nil, nil
+func (e environment) createFetcher(ctx context.Context, processor *fetch.Processor, providerHint string) (*fetch.Fetcher, string, func(), error) {
+	provider := strings.ToLower(strings.TrimSpace(providerHint))
+	if provider == "auto" {
+		provider = ""
 	}
 
-	if e.cfg.Outlook.Enabled {
-		credManager, err := auth.NewOutlookCredentialManager(e.cfg.Outlook)
-		if err != nil {
-			e.logger.Error("failed to initialise outlook credential manager", "error", err)
-			return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
+	switch provider {
+	case "imap":
+		if !e.cfg.IMAP.Enabled() {
+			return nil, "", nil, newCommandError("CONFIG_ERROR", "imap provider is not configured", fmt.Errorf("imap disabled"))
 		}
+		return e.newIMAPFetcher(processor)
+	case "outlook":
+		if !e.cfg.Outlook.Enabled {
+			return nil, "", nil, newCommandError("CONFIG_ERROR", "outlook provider is not configured", fmt.Errorf("outlook disabled"))
+		}
+		return e.newOutlookFetcher(ctx, processor)
+	case "gmail":
+		return e.newGmailFetcher(ctx, processor)
+	case "":
+		if e.cfg.IMAP.Enabled() {
+			return e.newIMAPFetcher(processor)
+		}
+		if e.cfg.Outlook.Enabled {
+			return e.newOutlookFetcher(ctx, processor)
+		}
+		return e.newGmailFetcher(ctx, processor)
+	default:
+		return nil, "", nil, newCommandError("INVALID_ARGUMENT", fmt.Sprintf("unknown provider %q", providerHint), nil)
+	}
+}
 
-		token, err := credManager.GetToken(ctx, nil)
-		if err != nil {
-			if errors.Is(err, auth.ErrInteractiveLoginRequired) {
-				return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "credentials missing; run 'mailhako-desk login --provider outlook' to authenticate", err)
-			}
-			e.logger.Error("failed to load outlook oauth token", "error", err)
-			return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", err)
-		}
-		if token == nil || strings.TrimSpace(token.AccessToken) == "" {
-			return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", fmt.Errorf("access token missing"))
-		}
+func (e environment) newIMAPFetcher(processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
+	connector := imapconnector.NewConnector(e.cfg.IMAP)
+	method := "login"
+	if e.cfg.IMAP.OAuth2.Enabled() {
+		method = "xoauth2"
+	}
+	e.logger.Info("using imap connector", "server", e.cfg.IMAP.Server, "method", method)
+	return fetch.NewFetcher(connector, processor, "imap"), "imap", nil, nil
+}
 
-		connector, err := outlookconnector.NewConnector(e.cfg.Outlook, credManager)
-		if err != nil {
-			e.logger.Error("failed to initialise outlook connector", "error", err)
-			return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise outlook connector", err)
-		}
-
-		e.logger.Info("using outlook connector", "account", e.cfg.Outlook.Account)
-		return fetch.NewFetcher(connector, processor, "outlook"), "outlook", nil, nil
+func (e environment) newOutlookFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
+	credManager, err := auth.NewOutlookCredentialManager(e.cfg.Outlook)
+	if err != nil {
+		e.logger.Error("failed to initialise outlook credential manager", "error", err)
+		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
 	}
 
+	token, err := credManager.GetToken(ctx, nil)
+	if err != nil {
+		if errors.Is(err, auth.ErrInteractiveLoginRequired) {
+			return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "credentials missing; run 'mailhako-desk login --provider outlook' to authenticate", err)
+		}
+		e.logger.Error("failed to load outlook oauth token", "error", err)
+		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", err)
+	}
+	if token == nil || strings.TrimSpace(token.AccessToken) == "" {
+		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", fmt.Errorf("access token missing"))
+	}
+
+	connector, err := outlookconnector.NewConnector(e.cfg.Outlook, credManager)
+	if err != nil {
+		e.logger.Error("failed to initialise outlook connector", "error", err)
+		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise outlook connector", err)
+	}
+
+	e.logger.Info("using outlook connector", "account", e.cfg.Outlook.Account)
+	return fetch.NewFetcher(connector, processor, "outlook"), "outlook", nil, nil
+}
+
+func (e environment) newGmailFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
 	if strings.TrimSpace(e.cfg.Gmail.ClientID) == "" {
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "no mail provider configured", fmt.Errorf("missing gmail.clientId, outlook.enabled, or imap.server"))
 	}
@@ -764,7 +858,6 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise credential manager", err)
 	}
 
-	// pull/view refuse to start an interactive flow; nil prompt forces stored credentials to exist.
 	token, err := credManager.GetToken(ctx, nil)
 	if err != nil {
 		if errors.Is(err, auth.ErrInteractiveLoginRequired) {
