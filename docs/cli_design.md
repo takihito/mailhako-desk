@@ -37,7 +37,7 @@ mailhako-desk pull [OPTIONS]
   - `--provider` とは同時に指定できません。両方のプロバイダ設定と認証情報が揃っている必要があります。
 - `--read`
   - オプション。
-  - 取得したメールをサーバー上で既読にします。設定ファイルの `fetch.markAsRead` を一時的に `true` 扱いにします。
+  - 取得したメールをサーバー上で既読にします。設定ファイルの `fetch.markAsRead` を一時的に `true` 扱いにします。IMAP/Outlook では `BODY[]` を使用して \Seen を付与し、Gmail API では `UNREAD` ラベルを削除します。
 - `--unread`
   - オプション。
   - 取得したメールを未読のまま保持します。設定ファイルの `fetch.markAsRead` を一時的に `false` 扱いにします。

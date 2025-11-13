@@ -810,7 +810,7 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		}
 		return e.newOutlookFetcher(ctx, processor, markAsRead)
 	case "gmail":
-		return e.newGmailFetcher(ctx, processor)
+		return e.newGmailFetcher(ctx, processor, markAsRead)
 	case "":
 		if e.cfg.IMAP.Enabled() {
 			return e.newIMAPFetcher(processor, markAsRead)
@@ -818,7 +818,7 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		if e.cfg.Outlook.Enabled {
 			return e.newOutlookFetcher(ctx, processor, markAsRead)
 		}
-		return e.newGmailFetcher(ctx, processor)
+		return e.newGmailFetcher(ctx, processor, markAsRead)
 	default:
 		return nil, "", nil, newCommandError("INVALID_ARGUMENT", fmt.Sprintf("unknown provider %q", providerHint), nil)
 	}
@@ -863,7 +863,7 @@ func (e environment) newOutlookFetcher(ctx context.Context, processor *fetch.Pro
 	return fetch.NewFetcher(connector, processor, "outlook"), "outlook", nil, nil
 }
 
-func (e environment) newGmailFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
+func (e environment) newGmailFetcher(ctx context.Context, processor *fetch.Processor, markAsRead bool) (*fetch.Fetcher, string, func(), error) {
 	if strings.TrimSpace(e.cfg.Gmail.ClientID) == "" {
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "no mail provider configured", fmt.Errorf("missing gmail.clientId, outlook.enabled, or imap.server"))
 	}
@@ -900,8 +900,8 @@ func (e environment) newGmailFetcher(ctx context.Context, processor *fetch.Proce
 		return nil, "", nil, newCommandError("NETWORK_ERROR", "failed to initialise Gmail API client", err)
 	}
 
-	connector := gmailconnector.NewConnector(gmailconnector.NewAPIClient(service, "me"))
-	e.logger.Info("gmail oauth authentication succeeded")
+	connector := gmailconnector.NewConnector(gmailconnector.NewAPIClient(service, "me"), markAsRead)
+	e.logger.Info("gmail oauth authentication succeeded", "markAsRead", markAsRead)
 	return fetch.NewFetcher(connector, processor, "gmail"), "gmail", nil, nil
 }
 

@@ -217,7 +217,7 @@ go run ./cmd/mailhako-desk pull --ago 7d --all
   - Gmail を利用する場合は `mailhako-desk login --provider gmail` で Google アカウントにサインインし、取得したトークンを基に Gmail API へ接続します。
   - Outlook を利用する場合は `mailhako-desk login --provider outlook` で Azure AD にサインインし、取得したトークンを基に IMAP へ接続します。
   - TODO: IMAP 利用時は設定した認証方式でログインし（パスワード または XOAUTH2）、`mailbox` に設定したフォルダからメッセージが取得されます。
-- `--read` を付けると取得したメッセージをサーバー側で既読として扱い、`--unread` を付けると未読のまま取得します。どちらも省略した場合は `fetch.markAsRead` の値が利用されます。
+- `--read` を付けると取得したメッセージをサーバー側で既読として扱い（IMAP/Outlook は `BODY[]` を使用し、Gmail API は `UNREAD` ラベルを削除）、`--unread` を付けると未読のまま取得します。どちらも省略した場合は `fetch.markAsRead` の値が利用されます。
 
 `--provider` オプションは `imap` / `gmail` / `outlook` を明示的に選ぶ場合に利用し、`--all` は Gmail と Outlook を順番に処理します（両方の設定と認証情報が必要です）。
 

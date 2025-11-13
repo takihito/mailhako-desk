@@ -15,7 +15,7 @@ func TestConnectorListMessageIDsPaginates(t *testing.T) {
 		},
 	}
 
-	connector := NewConnector(client)
+	connector := NewConnector(client, false)
 	ids, err := connector.ListMessageIDs(context.Background(), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("ListMessageIDs returned error: %v", err)
@@ -32,7 +32,7 @@ func TestConnectorFetchMessage(t *testing.T) {
 	client := &stubClient{
 		messages: map[string][]byte{"id": []byte("raw-data")},
 	}
-	connector := NewConnector(client)
+	connector := NewConnector(client, false)
 
 	msg, err := connector.FetchMessage(context.Background(), "id")
 	if err != nil {
@@ -48,10 +48,27 @@ func TestConnectorFetchMessage(t *testing.T) {
 
 func TestConnectorFetchMessageError(t *testing.T) {
 	client := &stubClient{fetchErr: errors.New("boom")}
-	connector := NewConnector(client)
+	connector := NewConnector(client, false)
 
 	if _, err := connector.FetchMessage(context.Background(), "id"); err == nil {
 		t.Fatal("expected error but got nil")
+	}
+}
+
+func TestConnectorFetchMessageMarksAsRead(t *testing.T) {
+	client := &stubClient{
+		messages: map[string][]byte{"id": []byte("raw-data")},
+	}
+	connector := NewConnector(client, true)
+
+	if _, err := connector.FetchMessage(context.Background(), "id"); err != nil {
+		t.Fatalf("FetchMessage returned error: %v", err)
+	}
+	if client.modifyCalls != 1 {
+		t.Fatalf("expected modify to be called, got %d", client.modifyCalls)
+	}
+	if len(client.lastRemoveLabels) != 1 || client.lastRemoveLabels[0] != "UNREAD" {
+		t.Fatalf("unexpected remove labels: %v", client.lastRemoveLabels)
 	}
 }
 
@@ -61,10 +78,14 @@ type stubListPage struct {
 }
 
 type stubClient struct {
-	pages     []stubListPage
-	listCalls int
-	messages  map[string][]byte
-	fetchErr  error
+	pages            []stubListPage
+	listCalls        int
+	messages         map[string][]byte
+	fetchErr         error
+	modifyErr        error
+	modifyCalls      int
+	lastAddLabels    []string
+	lastRemoveLabels []string
 }
 
 func (s *stubClient) ListMessages(ctx context.Context, query, pageToken string) ([]string, string, error) {
@@ -84,6 +105,13 @@ func (s *stubClient) GetMessageRaw(ctx context.Context, id string) ([]byte, erro
 		return data, nil
 	}
 	return nil, errors.New("not found")
+}
+
+func (s *stubClient) ModifyMessage(ctx context.Context, id string, addLabelIDs, removeLabelIDs []string) error {
+	s.modifyCalls++
+	s.lastAddLabels = addLabelIDs
+	s.lastRemoveLabels = removeLabelIDs
+	return s.modifyErr
 }
 
 var _ Client = (*stubClient)(nil)

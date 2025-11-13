@@ -97,6 +97,7 @@ sequenceDiagram
 - 認証は `OAuth 2.0` を使用します (`CredentialManager` と連携)。
 - `users.messages.list` エンドポイントを `q` パラメータ（例: `in:inbox after:YYYY/MM/DD`）付きで呼び出し、メールIDリストを取得します。
 - `users.messages.get` エンドポイントを `format=raw` で呼び出し、メール本文を取得します。
+- `fetch.markAsRead`（および `pull --read/--unread`）の値に応じて、取得後に `users.messages.modify` API を呼び出し `UNREAD` ラベルを外すことで Gmail 側の既読フラグを制御します（`--unread` の場合は追加操作を行わず、既存ラベルを維持します）。
 
 ## 5. エラーハンドリング
 
