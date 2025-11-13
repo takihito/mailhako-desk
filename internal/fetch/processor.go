@@ -44,9 +44,9 @@ func NewProcessor(repo EmailRepository, store ContentStore) *Processor {
 	}
 }
 
-// Process persists the message for the specified account and returns the stored
-// email metadata.
-func (p *Processor) Process(ctx context.Context, account string, msg Message) (database.Email, error) {
+// Process persists the message for the specified provider/account and returns
+// the stored email metadata.
+func (p *Processor) Process(ctx context.Context, provider, account string, msg Message) (database.Email, error) {
 	if p == nil {
 		return database.Email{}, fmt.Errorf("processor is nil")
 	}
@@ -98,6 +98,7 @@ func (p *Processor) Process(ctx context.Context, account string, msg Message) (d
 	}
 
 	email := database.Email{
+		Provider:     strings.TrimSpace(provider),
 		MessageID:    messageID,
 		FromAddress:  fromAddress,
 		ToAddresses:  toAddresses,

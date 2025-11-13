@@ -27,13 +27,21 @@ mailhako-desk pull [OPTIONS]
   - フォーマット: `[数値][単位]` (例: `30d`, `12h`, `30m`)
     - 単位: `d` (日), `h` (時), `m` (分)
   - **バリデーション**: 値が正規表現 `^\d+[dhm]$` に一致するか検証します。
+- `--provider <provider>`
+  - オプション。
+  - 取得対象のプロバイダを固定します。指定可能な値は `imap`, `outlook`, `gmail` です。
+  - 省略時は従来通り「IMAP 設定が有効なら IMAP → Outlook → Gmail」の順に自動選択します。
+- `--all`
+  - オプション。
+  - Gmail と Outlook の両方に順番に接続し、それぞれの新着メールを取得します。
+  - `--provider` とは同時に指定できません。両方のプロバイダ設定と認証情報が揃っている必要があります。
 
 ### 2.3. 処理フロー
 
 1.  コマンドライン引数とグローバルオプションをパースし、バリデーションを実行します。
 2.  設定ファイル（認証情報、接続先サーバー情報など）を読み込みます。
 3.  `--ago` で指定された期間を解釈し、メールサーバーが要求する検索クエリ（例: IMAPの `SINCE`）に変換します。
-4.  設定に基づいてメールサーバーに接続し、認証を行います。優先順位は「IMAP 設定が有効」「Outlook が enabled」「Gmail 認証情報」の順で、該当するコネクタ（汎用 IMAP / Outlook IMAP / Gmail API）を選択します。
+4.  設定に基づいてメールサーバーに接続し、認証を行います。優先順位は「IMAP 設定が有効」「Outlook が enabled」「Gmail 認証情報」の順で、該当するコネクタ（汎用 IMAP / Outlook IMAP / Gmail API）を選択します。`--provider` で明示した場合はそのプロバイダのみ、`--all` の場合は Gmail→Outlook の順にそれぞれのフローを繰り返します。
 5.  生成したクエリを使用して、新着メールのIDリストを取得します。
 6.  ローカルDBに未保存のメールIDのみを対象とします。
 7.  各メールIDについて、ヘッダーと本文を取得します。
@@ -88,10 +96,11 @@ mailhako-desk view [OPTIONS]
 
 以下の形式でメール一覧を表示します。
 
-```ID | Message-ID | From | To | Date | Subject 
----|------------|------|----|------|--------
-1  | <msgid1>   | a@b.c | x@y.z | 2025-10-01 10:00 | Meeting Reminder
-2  | <msgid2>   | c@d.e | y@z.a | 2025-10-01 09:30 | Project Update
+```
+ID | Provider | Message-ID | From | To | Date | Subject
+---|----------|------------|------|----|------|--------
+1  | gmail    | <msgid1>   | a@b.c | x@y.z | 2025-10-01 10:00 | Meeting Reminder
+2  | outlook  | <msgid2>   | c@d.e | y@z.a | 2025-10-01 09:30 | Project Update
 ```
 
 `--id` または `--message-id` オプションが指定された場合、該当メールの詳細情報と本文を表示します。

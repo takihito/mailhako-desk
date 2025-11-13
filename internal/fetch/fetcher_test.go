@@ -39,7 +39,7 @@ func TestFetcherFetchSinceStoresNewMessages(t *testing.T) {
 		fetchCalls: make(map[string]int),
 	}
 
-	fetcher := NewFetcher(connector, processor)
+	fetcher := NewFetcher(connector, processor, "gmail")
 
 	result, err := fetcher.FetchSince(ctx, "work", time.Now().Add(-24*time.Hour))
 	if err != nil {

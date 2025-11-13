@@ -53,6 +53,7 @@ func TestEmailCRUD(t *testing.T) {
 	receivedAt := time.Date(2024, 12, 25, 10, 30, 0, 0, time.UTC)
 
 	email := Email{
+		Provider:     "gmail",
 		MessageID:    "<123@example.com>",
 		FromAddress:  "alice@example.com",
 		ToAddresses:  "bob@example.com",
@@ -81,6 +82,9 @@ func TestEmailCRUD(t *testing.T) {
 	}
 	if !stored.ReceivedAt.Equal(email.ReceivedAt) {
 		t.Fatalf("unexpected received_at: got %v want %v", stored.ReceivedAt, email.ReceivedAt)
+	}
+	if stored.Provider != email.Provider {
+		t.Fatalf("unexpected provider: got %q want %q", stored.Provider, email.Provider)
 	}
 
 	byID, err := repo.GetEmailByID(ctx, stored.ID)
@@ -112,6 +116,9 @@ func TestEmailCRUD(t *testing.T) {
 	}
 	if !afterUpdate.ReceivedAt.Equal(updated.ReceivedAt) {
 		t.Fatalf("received_at was not updated: got %v want %v", afterUpdate.ReceivedAt, updated.ReceivedAt)
+	}
+	if afterUpdate.Provider != updated.Provider {
+		t.Fatalf("provider was not preserved: got %q want %q", afterUpdate.Provider, updated.Provider)
 	}
 
 	if err := repo.DeleteEmailByMessageID(ctx, email.MessageID); err != nil {
@@ -148,6 +155,7 @@ func TestListEmailsSince(t *testing.T) {
 	baseTime := time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC)
 	for i := 0; i < 3; i++ {
 		email := Email{
+			Provider:     "gmail",
 			MessageID:    fmt.Sprintf("<%d@example.com>", i),
 			FromAddress:  "alice@example.com",
 			Subject:      fmt.Sprintf("Subject %d", i),
@@ -161,6 +169,7 @@ func TestListEmailsSince(t *testing.T) {
 	}
 
 	special := Email{
+		Provider:     "gmail",
 		MessageID:    "<special@example.com>",
 		FromAddress:  "alice@example.com",
 		Subject:      "Budget_2025 100%",
@@ -181,6 +190,9 @@ func TestListEmailsSince(t *testing.T) {
 	}
 	if emails[0].MessageID != "<2@example.com>" {
 		t.Fatalf("expected most recent email first, got %s", emails[0].MessageID)
+	}
+	if emails[0].Provider != "gmail" {
+		t.Fatalf("unexpected provider for most recent email: %s", emails[0].Provider)
 	}
 
 	emails, err = repo.ListEmailsSince(ctx, baseTime.Add(-time.Hour), "Subject 1", 5)
