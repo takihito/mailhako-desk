@@ -35,6 +35,7 @@ go mod download
 ## 3. 設定ファイルの作成
 
 既定の設定ファイルは `~/.config/mailhako-desk/config.yaml` です（ファイルパスは `--config` オプションで変更可能）。
+`fetch.markAsRead` を `true` にすると取得後にサーバー上のメールを既読にし、`false` だと未読のまま保持できます。CLI で `mailhako-desk pull --read` / `--unread` を指定した場合はその実行に限り設定値を上書きします。
 
 ### 3.1 Gmail API を利用する場合
 
@@ -58,6 +59,9 @@ database:
 
 storage:
   baseDir: ~/.local/share/mailhako-desk/messages
+
+fetch:
+  markAsRead: true
 ```
 
 > `credentialsPath` に指定したファイルは CLI 実行時に自動生成され、OAuth 認証で取得したトークンが保存されます。
@@ -99,6 +103,9 @@ database:
 
 storage:
   baseDir: ~/.local/share/mailhako-desk/messages
+
+fetch:
+  markAsRead: true
 ```
 
 > Outlook セクションを `enabled: true` にすると `pull`/`view` 時に Outlook IMAP コネクタが利用されます。初回ログインは `mailhako-desk login --provider outlook` を実行してください。
@@ -131,6 +138,9 @@ database:
 
 storage:
   baseDir: ~/.local/share/mailhako-desk/messages
+
+fetch:
+  markAsRead: true
 ```
 
 - パスワードは平文で保存されるため、環境変数やパスワードマネージャー等での管理を推奨します。アプリパスワードや専用ユーザーを用意すると安全に運用できます。
@@ -207,6 +217,7 @@ go run ./cmd/mailhako-desk pull --ago 7d --all
   - Gmail を利用する場合は `mailhako-desk login --provider gmail` で Google アカウントにサインインし、取得したトークンを基に Gmail API へ接続します。
   - Outlook を利用する場合は `mailhako-desk login --provider outlook` で Azure AD にサインインし、取得したトークンを基に IMAP へ接続します。
   - TODO: IMAP 利用時は設定した認証方式でログインし（パスワード または XOAUTH2）、`mailbox` に設定したフォルダからメッセージが取得されます。
+- `--read` を付けると取得したメッセージをサーバー側で既読として扱い、`--unread` を付けると未読のまま取得します。どちらも省略した場合は `fetch.markAsRead` の値が利用されます。
 
 `--provider` オプションは `imap` / `gmail` / `outlook` を明示的に選ぶ場合に利用し、`--all` は Gmail と Outlook を順番に処理します（両方の設定と認証情報が必要です）。
 

@@ -78,6 +78,8 @@ type PullCmd struct {
 	Ago      string `required:"" help:"Duration to look back (e.g. 30d, 12h, 45m)"`
 	Provider string `help:"Mail provider to fetch (imap, outlook, gmail); defaults to automatic selection" name:"provider"`
 	All      bool   `help:"Fetch both Gmail and Outlook sequentially" name:"all"`
+	Read     bool   `help:"Mark fetched messages as read (overrides config)" name:"read"`
+	Unread   bool   `help:"Leave fetched messages unread (overrides config)" name:"unread"`
 }
 
 type ViewCmd struct {
@@ -217,13 +219,18 @@ func (p *PullCmd) Run(kctx *CmdContext) error {
 
 	processor := fetch.NewProcessor(repo, store)
 
+	markAsRead, err := p.markAsReadPreference(env)
+	if err != nil {
+		return err
+	}
+
 	providers, err := p.providerHints(env)
 	if err != nil {
 		return err
 	}
 
 	for _, hint := range providers {
-		if err := p.fetchWithProvider(ctx, env, processor, since, hint); err != nil {
+		if err := p.fetchWithProvider(ctx, env, processor, since, hint, markAsRead); err != nil {
 			return err
 		}
 	}
@@ -259,8 +266,21 @@ func (p *PullCmd) providerHints(env environment) ([]string, error) {
 	return []string{""}, nil
 }
 
-func (p *PullCmd) fetchWithProvider(ctx context.Context, env environment, processor *fetch.Processor, since time.Time, providerHint string) error {
-	fetcher, provider, cleanup, err := env.createFetcher(ctx, processor, providerHint)
+func (p *PullCmd) markAsReadPreference(env environment) (bool, error) {
+	if p.Read && p.Unread {
+		return false, newCommandError("INVALID_ARGUMENT", "--read and --unread cannot be used together", nil)
+	}
+	if p.Read {
+		return true, nil
+	}
+	if p.Unread {
+		return false, nil
+	}
+	return env.cfg.Fetch.MarkAsRead, nil
+}
+
+func (p *PullCmd) fetchWithProvider(ctx context.Context, env environment, processor *fetch.Processor, since time.Time, providerHint string, markAsRead bool) error {
+	fetcher, provider, cleanup, err := env.createFetcher(ctx, processor, providerHint, markAsRead)
 	if err != nil {
 		return err
 	}
@@ -772,7 +792,7 @@ func (e environment) newStore() (*storage.FileStore, error) {
 	return storage.New(base)
 }
 
-func (e environment) createFetcher(ctx context.Context, processor *fetch.Processor, providerHint string) (*fetch.Fetcher, string, func(), error) {
+func (e environment) createFetcher(ctx context.Context, processor *fetch.Processor, providerHint string, markAsRead bool) (*fetch.Fetcher, string, func(), error) {
 	provider := strings.ToLower(strings.TrimSpace(providerHint))
 	if provider == "auto" {
 		provider = ""
@@ -783,20 +803,20 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 		if !e.cfg.IMAP.Enabled() {
 			return nil, "", nil, newCommandError("CONFIG_ERROR", "imap provider is not configured", fmt.Errorf("imap disabled"))
 		}
-		return e.newIMAPFetcher(processor)
+		return e.newIMAPFetcher(processor, markAsRead)
 	case "outlook":
 		if !e.cfg.Outlook.Enabled {
 			return nil, "", nil, newCommandError("CONFIG_ERROR", "outlook provider is not configured", fmt.Errorf("outlook disabled"))
 		}
-		return e.newOutlookFetcher(ctx, processor)
+		return e.newOutlookFetcher(ctx, processor, markAsRead)
 	case "gmail":
 		return e.newGmailFetcher(ctx, processor)
 	case "":
 		if e.cfg.IMAP.Enabled() {
-			return e.newIMAPFetcher(processor)
+			return e.newIMAPFetcher(processor, markAsRead)
 		}
 		if e.cfg.Outlook.Enabled {
-			return e.newOutlookFetcher(ctx, processor)
+			return e.newOutlookFetcher(ctx, processor, markAsRead)
 		}
 		return e.newGmailFetcher(ctx, processor)
 	default:
@@ -804,17 +824,17 @@ func (e environment) createFetcher(ctx context.Context, processor *fetch.Process
 	}
 }
 
-func (e environment) newIMAPFetcher(processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
-	connector := imapconnector.NewConnector(e.cfg.IMAP)
+func (e environment) newIMAPFetcher(processor *fetch.Processor, markAsRead bool) (*fetch.Fetcher, string, func(), error) {
+	connector := imapconnector.NewConnector(e.cfg.IMAP, markAsRead)
 	method := "login"
 	if e.cfg.IMAP.OAuth2.Enabled() {
 		method = "xoauth2"
 	}
-	e.logger.Info("using imap connector", "server", e.cfg.IMAP.Server, "method", method)
+	e.logger.Info("using imap connector", "server", e.cfg.IMAP.Server, "method", method, "markAsRead", markAsRead)
 	return fetch.NewFetcher(connector, processor, "imap"), "imap", nil, nil
 }
 
-func (e environment) newOutlookFetcher(ctx context.Context, processor *fetch.Processor) (*fetch.Fetcher, string, func(), error) {
+func (e environment) newOutlookFetcher(ctx context.Context, processor *fetch.Processor, markAsRead bool) (*fetch.Fetcher, string, func(), error) {
 	credManager, err := auth.NewOutlookCredentialManager(e.cfg.Outlook)
 	if err != nil {
 		e.logger.Error("failed to initialise outlook credential manager", "error", err)
@@ -833,13 +853,13 @@ func (e environment) newOutlookFetcher(ctx context.Context, processor *fetch.Pro
 		return nil, "", nil, newCommandError("AUTHENTICATION_ERROR", "failed to load OAuth token", fmt.Errorf("access token missing"))
 	}
 
-	connector, err := outlookconnector.NewConnector(e.cfg.Outlook, credManager)
+	connector, err := outlookconnector.NewConnector(e.cfg.Outlook, credManager, markAsRead)
 	if err != nil {
 		e.logger.Error("failed to initialise outlook connector", "error", err)
 		return nil, "", nil, newCommandError("CONFIG_ERROR", "failed to initialise outlook connector", err)
 	}
 
-	e.logger.Info("using outlook connector", "account", e.cfg.Outlook.Account)
+	e.logger.Info("using outlook connector", "account", e.cfg.Outlook.Account, "markAsRead", markAsRead)
 	return fetch.NewFetcher(connector, processor, "outlook"), "outlook", nil, nil
 }
 

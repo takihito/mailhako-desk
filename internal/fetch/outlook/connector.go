@@ -31,12 +31,13 @@ const (
 type Connector struct {
 	cfg          config.OutlookConfig
 	credentials  *auth.CredentialManager
+	markAsRead   bool
 	mu           sync.Mutex
 	uidByMessage map[string]uint32
 }
 
 // NewConnector creates a new Outlook connector backed by the provided credential manager.
-func NewConnector(cfg config.OutlookConfig, credentials *auth.CredentialManager) (*Connector, error) {
+func NewConnector(cfg config.OutlookConfig, credentials *auth.CredentialManager, markAsRead bool) (*Connector, error) {
 	if !cfg.Enabled {
 		return nil, fmt.Errorf("outlook integration is disabled")
 	}
@@ -50,6 +51,7 @@ func NewConnector(cfg config.OutlookConfig, credentials *auth.CredentialManager)
 	return &Connector{
 		cfg:          cfg,
 		credentials:  credentials,
+		markAsRead:   markAsRead,
 		uidByMessage: make(map[string]uint32),
 	}, nil
 }
@@ -147,6 +149,9 @@ func (c *Connector) FetchMessage(ctx context.Context, id string) (*fetch.Message
 	seqSet.AddNum(uid)
 
 	section := &imap.BodySectionName{}
+	if !c.markAsRead {
+		section.Peek = true
+	}
 	items := []imap.FetchItem{section.FetchItem(), imap.FetchEnvelope}
 	messages := make(chan *imap.Message, 1)
 	done := make(chan error, 1)
