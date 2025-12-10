@@ -80,6 +80,7 @@ sequenceDiagram
   - パスワード認証を利用する場合はアプリパスワード等の利用を推奨します。
 - `SEARCH` コマンドで `SINCE` オプションを使い、指定期間内のメールを検索します。
 - `FETCH` コマンド（`RFC822`）でメール全体を取得し、Message-ID と本文を抽出します。
+- `fetch.markAsRead`（または `pull --read/--unread`）に応じて `FETCH BODY[]` もしくは `FETCH BODY.PEEK[]` を使い分け、必要に応じてサーバー上の既読フラグを付けたり未読のまま取得したりします。
 - 指定されたメールボックス（既定は `INBOX`）単位で取得を行います。
 
 ### 4.2. Outlook IMAP (Microsoft 365)
@@ -88,6 +89,7 @@ sequenceDiagram
 - 認証は `CredentialManager` から取得したアクセストークンで `AUTHENTICATE XOAUTH2` を実行します。通信直前にリフレッシュ処理を行い、有効なアクセストークンを確保します。
 - 既定のメールボックスは `INBOX` です。取得したメッセージの UID をキャッシュし、Message-ID から再取得する際にも活用します。
 - 設定値（アカウント名やリダイレクト URI、スコープなど）は `outlook` セクションから読み込みます。
+- IMAP の挙動は 4.1 と共通であり、`fetch.markAsRead` / `--read` / `--unread` によって `BODY[]` と `BODY.PEEK[]` を切り替え、既読フラグの付与を制御します。
 
 ### 4.3. Gmail API
 
@@ -95,6 +97,7 @@ sequenceDiagram
 - 認証は `OAuth 2.0` を使用します (`CredentialManager` と連携)。
 - `users.messages.list` エンドポイントを `q` パラメータ（例: `in:inbox after:YYYY/MM/DD`）付きで呼び出し、メールIDリストを取得します。
 - `users.messages.get` エンドポイントを `format=raw` で呼び出し、メール本文を取得します。
+- `fetch.markAsRead`（および `pull --read/--unread`）の値に応じて、取得後に `users.messages.modify` API を呼び出し `UNREAD` ラベルを外すことで Gmail 側の既読フラグを制御します（`--unread` の場合は追加操作を行わず、既存ラベルを維持します）。
 
 ## 5. エラーハンドリング
 

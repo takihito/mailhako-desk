@@ -280,11 +280,49 @@ func TestPullCmdProviderHints(t *testing.T) {
 	})
 }
 
+func TestPullCmdMarkAsReadPreference(t *testing.T) {
+	t.Helper()
+	env := testEnvironment(t)
+
+	cmd := PullCmd{}
+	value, err := cmd.markAsReadPreference(env)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !value {
+		t.Fatalf("expected default preference to be true")
+	}
+
+	cmd.Read = true
+	value, err = cmd.markAsReadPreference(env)
+	if err != nil {
+		t.Fatalf("unexpected error for --read: %v", err)
+	}
+	if !value {
+		t.Fatalf("expected markAsRead when --read supplied")
+	}
+
+	cmd = PullCmd{Unread: true}
+	value, err = cmd.markAsReadPreference(env)
+	if err != nil {
+		t.Fatalf("unexpected error for --unread: %v", err)
+	}
+	if value {
+		t.Fatalf("expected unread preference when --unread supplied")
+	}
+
+	cmd = PullCmd{Read: true, Unread: true}
+	if _, err := cmd.markAsReadPreference(env); err == nil {
+		t.Fatalf("expected error when both --read and --unread supplied")
+	}
+}
+
 func testEnvironment(t *testing.T) environment {
 	t.Helper()
 	baseDir := t.TempDir()
 	return environment{
 		cfg: config.Config{
+			Fetch:    config.FetchConfig{MarkAsRead: true},
 			Database: config.DatabaseConfig{Path: ":memory:"},
 			Storage:  config.StorageConfig{BaseDir: baseDir},
 			Gmail: config.GmailConfig{

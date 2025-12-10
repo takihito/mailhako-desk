@@ -37,6 +37,7 @@ func TestLoadConfig(t *testing.T) {
 		"  scopes:\n    - openid\n    - offline_access\n    - https://outlook.office.com/IMAP.AccessAsUser.All\n" +
 		"database:\n  path: \"" + filepath.Join(dir, "emails.sqlite") + "\"\n" +
 		"storage:\n  baseDir: \"" + filepath.Join(dir, "messages") + "\"\n" +
+		"fetch:\n  markAsRead: false\n" +
 		"imap:\n  server: imap.example.com\n  port: 993\n  useTLS: true\n  username: user\n  password: secret\n  mailbox: INBOX\n  tlsInsecureSkipVerify: true\n  oauth2:\n    clientId: imap-client\n    clientSecret: imap-secret\n    refreshToken: refresh-token\n")
 
 	if err := os.WriteFile(configPath, content, 0o600); err != nil {
@@ -89,6 +90,9 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if cfg.Storage.BaseDir != filepath.Join(dir, "messages") {
 		t.Fatalf("unexpected storage baseDir: %s", cfg.Storage.BaseDir)
+	}
+	if cfg.Fetch.MarkAsRead {
+		t.Fatalf("expected fetch.markAsRead to be false")
 	}
 	if !cfg.IMAP.Enabled() {
 		t.Fatalf("imap configuration should be enabled")
@@ -151,6 +155,9 @@ func TestLoadConfigAppliesDefaults(t *testing.T) {
 	}
 	if cfg.IMAP.Enabled() {
 		t.Fatalf("imap should be disabled when server is empty")
+	}
+	if !cfg.Fetch.MarkAsRead {
+		t.Fatalf("expected default fetch.markAsRead to be true")
 	}
 }
 

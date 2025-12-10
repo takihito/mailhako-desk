@@ -69,6 +69,7 @@ IMAP では、ユーザー名＋パスワードに加えて Gmail などが要�
 - 既定設定ファイル: `~/.config/mailhako-desk/config.yaml`
 - 機密値は環境変数で参照し、ファイルへ平文保存しない。
 - 以下は設定ファイルの例:であり実際の構成は要件に応じて変更可能。
+- `fetch.markAsRead` で取得後にサーバー上のメールを既読にするか未読のまま残すかを制御する（既定値は `true`）。CLI から `mailhako-desk pull --read/--unread` で一時的に上書きできる。
 
 ```yaml
 # mailhako-desk.yaml
@@ -103,6 +104,8 @@ imap:
     clientSecret: <client_secret>
     refreshToken: <refresh_token>
     tokenURL: https://oauth2.googleapis.com/token
+fetch:
+  markAsRead: true
 ```
 
 ## システム構成

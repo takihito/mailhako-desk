@@ -35,10 +35,10 @@ func TestNewConnectorRequiresEnabled(t *testing.T) {
 		Enabled: false,
 		Account: "user@example.com",
 	}
-	if _, err := NewConnector(cfg, manager); err == nil {
+	if _, err := NewConnector(cfg, manager, true); err == nil {
 		t.Fatal("expected error when outlook integration disabled")
 	}
-	if _, err := NewConnector(cfg, nil); err == nil {
+	if _, err := NewConnector(cfg, nil, true); err == nil {
 		t.Fatal("expected error when credential manager is nil")
 	}
 }
@@ -46,7 +46,7 @@ func TestNewConnectorRequiresEnabled(t *testing.T) {
 func TestNewConnectorRequiresAccount(t *testing.T) {
 	manager := newFakeCredentialManager()
 	cfg := config.OutlookConfig{Enabled: true}
-	if _, err := NewConnector(cfg, manager); err == nil {
+	if _, err := NewConnector(cfg, manager, true); err == nil {
 		t.Fatal("expected error when account is missing")
 	}
 }
@@ -57,7 +57,7 @@ func TestNewConnectorSuccess(t *testing.T) {
 		Enabled: true,
 		Account: "user@example.com",
 	}
-	if _, err := NewConnector(cfg, manager); err != nil {
+	if _, err := NewConnector(cfg, manager, false); err != nil {
 		t.Fatalf("NewConnector returned error: %v", err)
 	}
 }

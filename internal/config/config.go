@@ -19,6 +19,7 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	Storage  StorageConfig  `yaml:"storage"`
 	IMAP     IMAPConfig     `yaml:"imap"`
+	Fetch    FetchConfig    `yaml:"fetch"`
 }
 
 // LoggingConfig contains logger settings.
@@ -86,6 +87,9 @@ func defaultConfig() Config {
 				"offline_access",
 				"https://outlook.office.com/IMAP.AccessAsUser.All",
 			},
+		},
+		Fetch: FetchConfig{
+			MarkAsRead: true,
 		},
 	}
 }
@@ -206,6 +210,9 @@ func (c *Config) applyDefaults() error {
 	if c.Gmail.Account == "" {
 		c.Gmail.Account = "gmail"
 	}
+	if err := c.Fetch.applyDefaults(); err != nil {
+		return fmt.Errorf("fetch: %w", err)
+	}
 	if err := c.Outlook.applyDefaults(); err != nil {
 		return fmt.Errorf("outlook: %w", err)
 	}
@@ -218,6 +225,19 @@ func (c *Config) applyDefaults() error {
 	if err := c.IMAP.applyDefaults(); err != nil {
 		return fmt.Errorf("imap: %w", err)
 	}
+	return nil
+}
+
+// FetchConfig describes general fetch behavior.
+type FetchConfig struct {
+	MarkAsRead bool `yaml:"markAsRead"`
+}
+
+func (f *FetchConfig) applyDefaults() error {
+	if f == nil {
+		return nil
+	}
+	// defaults are handled via defaultConfig; nothing else required for now.
 	return nil
 }
 

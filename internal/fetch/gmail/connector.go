@@ -18,16 +18,18 @@ import (
 type Client interface {
 	ListMessages(ctx context.Context, query, pageToken string) (ids []string, nextPageToken string, err error)
 	GetMessageRaw(ctx context.Context, id string) ([]byte, error)
+	ModifyMessage(ctx context.Context, id string, addLabelIDs, removeLabelIDs []string) error
 }
 
 // Connector implements fetch.Connector using Gmail API.
 type Connector struct {
-	client Client
+	client     Client
+	markAsRead bool
 }
 
 // NewConnector creates a Gmail connector backed by the provided client.
-func NewConnector(client Client) *Connector {
-	return &Connector{client: client}
+func NewConnector(client Client, markAsRead bool) *Connector {
+	return &Connector{client: client, markAsRead: markAsRead}
 }
 
 // ListMessageIDs retrieves all message IDs matching the query derived from the
@@ -66,6 +68,11 @@ func (c *Connector) FetchMessage(ctx context.Context, id string) (*fetch.Message
 	raw, err := c.client.GetMessageRaw(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("get gmail message: %w", err)
+	}
+	if c.markAsRead {
+		if err := c.client.ModifyMessage(ctx, id, nil, []string{"UNREAD"}); err != nil {
+			return nil, fmt.Errorf("mark gmail message as read: %w", err)
+		}
 	}
 	return &fetch.Message{ID: id, Raw: raw}, nil
 }
@@ -108,6 +115,16 @@ func (c *APIClient) GetMessageRaw(ctx context.Context, id string) ([]byte, error
 		return nil, err
 	}
 	return decodeMessage(msg.Raw)
+}
+
+// ModifyMessage implements the Client interface to add/remove labels.
+func (c *APIClient) ModifyMessage(ctx context.Context, id string, addLabelIDs, removeLabelIDs []string) error {
+	req := &gmail.ModifyMessageRequest{
+		AddLabelIds:    addLabelIDs,
+		RemoveLabelIds: removeLabelIDs,
+	}
+	_, err := c.service.Users.Messages.Modify(c.userID, id, req).Context(ctx).Do()
+	return err
 }
 
 // Ensure APIClient satisfies the Client interface.

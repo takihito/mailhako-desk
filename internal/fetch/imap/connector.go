@@ -31,14 +31,16 @@ const (
 // Connector implements fetch.Connector for IMAP mailboxes.
 type Connector struct {
 	cfg            config.IMAPConfig
+	markAsRead     bool
 	mu             sync.Mutex
 	uidByMessageID map[string]uint32
 }
 
 // NewConnector creates a new IMAP connector using the provided configuration.
-func NewConnector(cfg config.IMAPConfig) *Connector {
+func NewConnector(cfg config.IMAPConfig, markAsRead bool) *Connector {
 	return &Connector{
 		cfg:            cfg,
+		markAsRead:     markAsRead,
 		uidByMessageID: make(map[string]uint32),
 	}
 }
@@ -135,6 +137,9 @@ func (c *Connector) FetchMessage(ctx context.Context, id string) (*fetch.Message
 	seqSet.AddNum(uid)
 
 	section := &imap.BodySectionName{}
+	if !c.markAsRead {
+		section.Peek = true
+	}
 	items := []imap.FetchItem{section.FetchItem(), imap.FetchEnvelope}
 	messages := make(chan *imap.Message, 1)
 	done := make(chan error, 1)
